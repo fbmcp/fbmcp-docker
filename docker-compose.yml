@@ -14,7 +14,7 @@ x-brand: &brand
   BRAND_FONT_FILE: ${BRAND_FONT_FILE:-}
 
 # Built here from the sibling repositories (docker compose up --build), or pulled ready-made from the registry
-# in a release bundle (FBMCP_VERSION, RELEASING.md). Every setting: CONFIGURATION.md.
+# in a release bundle (FBMCP_VERSION). Every setting: CONFIGURATION.md.
 services:
   postgres:
     image: postgres:17

@@ -10,7 +10,7 @@ from this checkout. They expire on 2027-03-31 (then 14 days of grace). Every ima
 licenses; no build trusts fbmcp-l's test keys.
 
 Each release bundle does not use these files: the release issues its own demo licenses, valid for 90
-days (`DEMO_LICENSE_DAYS` in `.github/workflows/ci.yml`; see RELEASING.md).
+days (`DEMO_LICENSE_DAYS` in `.github/workflows/ci.yml`).
 
 For a real installation, replace these files with the licenses you were issued (`fbmcp-c.lic`,
 `daph.lic`, `fbmcp-w.lic`, `fbme.lic`, `fbmp.lic`, `fbmdr.lic`), or upload fbmcp-c's and daph's in the portal

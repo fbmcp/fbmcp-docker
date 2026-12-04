@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Ioannis Brant-Ioannidis
 # SPDX-License-Identifier: MIT
 
-# The release pipeline. It is the same in every fbmcp repository (RELEASING.md); this one releases
+# The release pipeline. It is the same in every fbmcp repository (the fbmcp-release skill in fbmcp-skills); this one releases
 # the whole solution. Pushing a tag vX.Y.Z is the only thing that starts it.
 #   1. version  the tag must equal "version" in components.json;
 #   2. ci       ci.yml builds the images and the compose bundle from the component tags in

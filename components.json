@@ -1,5 +1,5 @@
 {
-  "$comment": "The fbmcp release: its version (the fbmcp-docker tag vX.Y.Z must equal it), the registry its images are pushed to, and the release tag of every repository it is built from. See RELEASING.md.",
+  "$comment": "The fbmcp release: its version (the fbmcp-docker tag vX.Y.Z must equal it), the registry its images are pushed to, and the release tag of every repository it is built from.",
   "version": "2.0.0",
   "registry": "ghcr.io/fbmcp",
   "components": {

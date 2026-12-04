@@ -18,7 +18,6 @@ This README builds the stack from the source repositories. To run a released ver
 | File | What it is |
 |---|---|
 | [CONFIGURATION.md](CONFIGURATION.md) | Every setting of every component, for people and AI agents. |
-| [RELEASING.md](RELEASING.md) | How every fbmcp repository releases, and how this one releases the whole solution. |
 | [components.json](components.json) | The release tags of the repositories that make up one fbmcp version. |
 
 ## Prerequisites
