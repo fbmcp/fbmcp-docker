@@ -1,0 +1,238 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+
+# Builds the whole fbmcp solution from the repositories at the tags in components.json, and
+# packages it (uploaded as dist-* artifacts):
+#   images  the five fbmcp images (fbmcp-c, daph, fbmcp-query, fbmcp-assist, fbmcp-w) built on
+#           native linux/amd64 and linux/arm64 runners, saved together with postgres and keycloak
+#           for offline installs: fbmcp-docker-images-X.Y.Z-linux-{x64,arm64}.tar.gz.
+#   bundle  everything needed to run the release images: fbmcp-docker-X.Y.Z-compose.tar.gz (with
+#           demo licenses issued for this release, valid DEMO_LICENSE_DAYS days), and the
+#           configuration reference on its own: fbmcp-docker-X.Y.Z-configuration.md.
+#
+# No image trusts fbmcp-l's test keys; every build accepts only real licenses.
+#
+# It runs only as the ci stage of release.yml, when a vX.Y.Z tag is pushed. Nothing else starts it.
+name: ci
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The release version (X.Y.Z), used in the image tags and package names.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+    env:
+      VERSION: ${{ inputs.version }}
+      FBMCP_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: fbmcp-docker
+      - name: Read the component tags
+        run: |
+          jq -r '.components | to_entries[] | "\(.key | ascii_upcase | gsub("-"; "_"))_REF=\(.value)"' \
+            fbmcp-docker/components.json >> "$GITHUB_ENV"
+          echo "FBMCP_REGISTRY=$(jq -r .registry fbmcp-docker/components.json)" >> "$GITHUB_ENV"
+      # FBMCP_REPOS_TOKEN is only needed if the repositories are private.
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbme
+          ref: ${{ env.FBME_REF }}
+          path: fbme
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmp
+          ref: ${{ env.FBMP_REF }}
+          path: fbmp
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmdr
+          ref: ${{ env.FBMDR_REF }}
+          path: fbmdr
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-w
+          ref: ${{ env.FBMCP_W_REF }}
+          path: fbmcp-w
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-c
+          ref: ${{ env.FBMCP_C_REF }}
+          path: fbmcp-c
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/daph
+          ref: ${{ env.DAPH_REF }}
+          path: daph
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-ai
+          ref: ${{ env.FBMCP_AI_REF }}
+          path: fbmcp-ai
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+
+      # The images and their build caches need more room than a runner has free.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/dotnet /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Check the compose file
+        working-directory: fbmcp-docker
+        run: docker compose config -q
+
+      - name: Build the images
+        working-directory: fbmcp-docker
+        run: docker compose build fbmcp-c daph fbmcp-query fbmcp-assist fbmcp-w
+
+      - name: Pull the third-party images
+        working-directory: fbmcp-docker
+        run: docker compose pull postgres keycloak
+
+      - name: Save every image
+        working-directory: fbmcp-docker
+        run: |
+          mkdir -p ../dist
+          images="$(docker compose config --images | sort -u)"
+          echo "$images"
+          docker save $images | gzip -1 > "../dist/fbmcp-docker-images-$VERSION-${{ matrix.platform }}.tar.gz"
+          ls -lh ../dist
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: dist-images-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  bundle:
+    runs-on: ubuntu-24.04
+    # The signing keys are secrets of the "release" environment, so only this job can read them.
+    environment: release
+    env:
+      VERSION: ${{ inputs.version }}
+      # How long the bundle's demo licenses are valid, from the day of the release.
+      DEMO_LICENSE_DAYS: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read the fbmcp-l tag
+        run: echo "FBMCP_L_REF=$(jq -r '.components["fbmcp-l"]' components.json)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-l
+          ref: ${{ env.FBMCP_L_REF }}
+          path: .fbmcp-l
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: .fbmcp-l/global.json
+
+      # Fresh demo licenses (customer "Demo") for the six products, signed with each product's
+      # private key from the <PRODUCT>_SIGNING_KEY secret (the key file fbmcp-l keygen wrote). Each one
+      # is checked against the public keys of the fbmcp-l tag in components.json, so a key the release
+      # does not trust fails here. The private keys are deleted right after.
+      - name: Issue the demo licenses
+        env:
+          FBMCP_C_SIGNING_KEY: ${{ secrets.FBMCP_C_SIGNING_KEY }}
+          DAPH_SIGNING_KEY: ${{ secrets.DAPH_SIGNING_KEY }}
+          FBMCP_W_SIGNING_KEY: ${{ secrets.FBMCP_W_SIGNING_KEY }}
+          FBME_SIGNING_KEY: ${{ secrets.FBME_SIGNING_KEY }}
+          FBMP_SIGNING_KEY: ${{ secrets.FBMP_SIGNING_KEY }}
+          FBMDR_SIGNING_KEY: ${{ secrets.FBMDR_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          l=.fbmcp-l
+          tool=(dotnet run --no-build -c Release --project "$l/tool/Fbmcp.LicenseTool" --)
+          dotnet build -c Release "$l/tool/Fbmcp.LicenseTool" -v quiet
+          expires="$(date -u -d "+$DEMO_LICENSE_DAYS days" +%F)"
+          mkdir -p out/demo-licenses
+          trap 'rm -f "$l"/*/keys/private/*.key.json' EXIT
+          for product in fbmcp-c daph fbmcp-w fbme fbmp fbmdr; do
+            var="$(echo "$product" | tr 'a-z-' 'A-Z_')_SIGNING_KEY"
+            key="${!var:-}"
+            if [ -z "$key" ]; then
+              echo "::error::The $var secret is not set (release environment)"
+              exit 1
+            fi
+            if [ "$(jq -r .product <<<"$key")" != "$product" ]; then
+              echo "::error::$var holds a key for '$(jq -r .product <<<"$key")', not '$product'"
+              exit 1
+            fi
+            kid="$(jq -r .kid <<<"$key")"
+            mkdir -p "$l/$product/keys/private"
+            (umask 077 && printf '%s' "$key" > "$l/$product/keys/private/$kid.key.json")
+            "${tool[@]}" issue "$product" --root "$l" --kid "$kid" --customer Demo \
+              --expires "$expires" --out "out/demo-licenses/$product.lic"
+            "${tool[@]}" verify "$product" "out/demo-licenses/$product.lic" --root "$l" | tee verify.txt
+            grep -q '^Usable:  True' verify.txt
+          done
+          echo "DEMO_LICENSE_EXPIRES=$expires" >> "$GITHUB_ENV"
+
+      - name: Assemble
+        run: |
+          name="fbmcp-docker-$VERSION-compose"
+          b="out/$name"
+          mkdir -p "$b/keycloak" "$b/brand" "$b/licenses" "$b/input" dist
+
+          # The compose file without the build sections: the bundle runs the release's images.
+          # yq (mikefarah v4) is on the GitHub runners.
+          yq 'del(.services[].build)' docker-compose.yml \
+            | sed "s/\${FBMCP_VERSION:-dev}/\${FBMCP_VERSION:-$VERSION}/" > "$b/docker-compose.yml"
+
+          sed "s/^# FBMCP_VERSION=dev$/FBMCP_VERSION=$VERSION/" .env.example > "$b/.env.example"
+
+          cp INSTALL.md "$b/README.md"
+          cp CONFIGURATION.md components.json "$b/"
+          cp -R keycloak/fbmcp-realm.json keycloak/entrypoint.sh keycloak/theme "$b/keycloak/"
+          cp brand/README.md "$b/brand/"
+          touch "$b/input/.gitkeep"
+          cp out/demo-licenses/*.lic "$b/licenses/"
+          cat > "$b/licenses/README.md" <<EOF
+          # Licenses
+
+          The \`.lic\` files here are demo licenses (customer "Demo"), issued with this release. They
+          expire on $DEMO_LICENSE_EXPIRES (then 14 days of grace).
+
+          For a real installation, replace them with the licenses you were issued, one file per
+          product: \`fbmcp-c.lic\`, \`daph.lic\`, \`fbmcp-w.lic\`, \`fbme.lic\`, \`fbmp.lic\` and
+          \`fbmdr.lic\`. The folder
+          is mounted read-only at \`/licenses\`. fbmcp-c's and daph's licenses can also be uploaded in
+          the portal (Settings > Licenses). The images accept only real licenses.
+          EOF
+
+          # No private key may end up in the bundle.
+          if grep -rq seedHex "$b"; then echo "::error::a private key is in the bundle"; exit 1; fi
+
+          # The bundle must be a valid compose project on its own.
+          (cd "$b" && cp .env.example .env && docker compose config -q && rm .env)
+          grep -q 'build:' "$b/docker-compose.yml" && { echo "::error::build sections left in the bundle"; exit 1; } || true
+
+          tar -C out -czf "dist/$name.tar.gz" "$name"
+          cp CONFIGURATION.md "dist/fbmcp-docker-$VERSION-configuration.md"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: dist-bundle
+          path: dist/*
+          if-no-files-found: error

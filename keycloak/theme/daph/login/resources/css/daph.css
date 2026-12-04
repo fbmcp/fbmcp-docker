@@ -1,0 +1,117 @@
+/* daph's look for the Keycloak sign-in page: the tokens of daph/src/styles.css on top of PatternFly 5. */
+/* css/brand.css (written at start from the BRAND_* settings) overrides --login-font, --accent and --accent-fg. */
+
+@font-face {
+  font-family: 'Outfit Variable';
+  src: url('../fonts/outfit.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --login-font: 'Outfit Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --fg: #0a0a0a;
+  --fg-2: #525252;
+  --line: #e7e7e7;
+  --line-strong: #cfcfcf;
+  --accent: #0a0a0a;
+  --accent-fg: #fafafa;
+}
+
+/* keycloak.v2 adds this class when the system is in dark mode. */
+html.pf-v5-theme-dark {
+  --bg: #0a0a0a;
+  --surface: #111111;
+  --fg: #f5f5f5;
+  --fg-2: #a3a3a3;
+  --line: #1f1f1f;
+  --line-strong: #333333;
+  --accent: #f5f5f5;
+  --accent-fg: #0a0a0a;
+}
+
+:root,
+html.pf-v5-theme-dark {
+  --pf-v5-global--FontFamily--text: var(--login-font);
+  --pf-v5-global--FontFamily--heading: var(--login-font);
+  --pf-v5-global--Color--100: var(--fg);
+  --pf-v5-global--Color--200: var(--fg-2);
+  --pf-v5-global--BackgroundColor--100: var(--surface);
+  --pf-v5-global--link--Color: var(--fg);
+  --pf-v5-global--link--Color--hover: var(--fg-2);
+}
+
+.login-pf body {
+  background: var(--bg);
+  font-family: var(--login-font);
+}
+
+.pf-v5-c-login__main {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
+}
+
+.pf-v5-c-login__main-header {
+  border-top: none;
+}
+
+/* The header above the card: daph's chip mark and the portal's name, or the brand logo (js/brand.js). */
+#kc-header-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--fg) !important;
+  font-family: var(--login-font);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+#kc-header-wrapper::before {
+  content: '';
+  width: 24px;
+  height: 24px;
+  flex: none;
+  background-color: currentColor;
+  -webkit-mask: url('../img/mark.svg') center / contain no-repeat;
+  mask: url('../img/mark.svg') center / contain no-repeat;
+}
+
+#kc-header-wrapper.has-logo::before {
+  display: none;
+}
+
+#kc-header-wrapper .brand-logo {
+  display: block;
+  height: 28px;
+  max-width: 200px;
+  object-fit: contain;
+}
+
+.pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--accent);
+  --pf-v5-c-button--m-primary--Color: var(--accent-fg);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: color-mix(in srgb, var(--accent) 85%, var(--bg));
+  --pf-v5-c-button--m-primary--hover--Color: var(--accent-fg);
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: color-mix(in srgb, var(--accent) 85%, var(--bg));
+  --pf-v5-c-button--m-primary--focus--Color: var(--accent-fg);
+  --pf-v5-c-button--m-primary--active--BackgroundColor: color-mix(in srgb, var(--accent) 85%, var(--bg));
+  --pf-v5-c-button--m-primary--active--Color: var(--accent-fg);
+  border-radius: 8px;
+}
+
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--after--BorderBottomColor: var(--line-strong);
+  border-radius: 8px;
+}
+
+.pf-v5-c-check__input {
+  accent-color: var(--accent);
+}

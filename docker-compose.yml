@@ -1,0 +1,266 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+
+# The brand of the portal and its sign-in page (README.md, Branding). All empty: daph's own look.
+x-brand: &brand
+  BRAND_NAME: ${BRAND_NAME:-}
+  BRAND_LOGO: ${BRAND_LOGO:-}
+  BRAND_LOGO_DARK: ${BRAND_LOGO_DARK:-}
+  BRAND_FAVICON: ${BRAND_FAVICON:-}
+  BRAND_ACCENT: ${BRAND_ACCENT:-}
+  BRAND_ACCENT_DARK: ${BRAND_ACCENT_DARK:-}
+  BRAND_FONT_FAMILY: ${BRAND_FONT_FAMILY:-}
+  BRAND_FONT_CSS: ${BRAND_FONT_CSS:-}
+  BRAND_FONT_FILE: ${BRAND_FONT_FILE:-}
+
+# Built here from the sibling repositories (docker compose up --build), or pulled ready-made from the registry
+# in a release bundle (FBMCP_VERSION, RELEASING.md). Every setting: CONFIGURATION.md.
+services:
+  postgres:
+    image: postgres:17
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-2GB}
+      - -c
+      - max_wal_size=${POSTGRES_MAX_WAL_SIZE:-48GB}
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - checkpoint_timeout=${POSTGRES_CHECKPOINT_TIMEOUT:-30min}
+      - -c
+      - wal_compression=${POSTGRES_WAL_COMPRESSION:-lz4}
+      - -c
+      - synchronous_commit=${POSTGRES_SYNCHRONOUS_COMMIT:-off}
+      # Bulk ingest: WAL buffers that do not fill (16 MB filled 377,197 times), checkpoints every ~25 GB of WAL.
+      - -c
+      - wal_buffers=${POSTGRES_WAL_BUFFERS:-128MB}
+      - -c
+      - track_io_timing=on
+      - -c
+      - track_wal_io_timing=on
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+    # One CPU budget for the host (docs/plan.md 12): 7.5 of 10 vCPUs: agent 5.5, fbmcp-c 1.0, Postgres 1.0 (segments leave Postgres little to do).
+    cpus: ${POSTGRES_CPUS:-1.0}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fbmcpc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fbmcpc}
+      POSTGRES_DB: ${POSTGRES_DB:-fbmcpc}
+      # PostgreSQL 17's builtin C.UTF-8 locale: identifiers compare as bytes, not through strcoll.
+      POSTGRES_INITDB_ARGS: "--locale-provider=builtin --builtin-locale=C.UTF-8"
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fbmcpc} -d ${POSTGRES_DB:-fbmcpc}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  keycloak:
+    # 26.2+ has standard token exchange (RFC 8693), which fbmcp-query uses to call fbmcp-c as the signed-in user.
+    image: quay.io/keycloak/keycloak:26.4
+    # Installs daph's sign-in theme with the BRAND_* settings, then runs kc.sh with the command below.
+    entrypoint: ["/opt/keycloak/daph-entrypoint.sh"]
+    command: ["start-dev", "--import-realm"]
+    environment:
+      <<: *brand
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${KEYCLOAK_PORT:-8080}:8080"
+    volumes:
+      - ./keycloak/fbmcp-realm.json:/opt/keycloak/data/import/fbmcp-realm.json:ro
+      - ./keycloak/theme/daph:/opt/keycloak/daph-theme:ro
+      - ./keycloak/entrypoint.sh:/opt/keycloak/daph-entrypoint.sh:ro
+      - ./brand:/brand:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  fbmcp-c:
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-c:${FBMCP_VERSION:-dev}
+    hostname: fbmcp-docker
+    build:
+      context: ../fbmcp-c
+      dockerfile: ../fbmcp-docker/fbmcp-c/Dockerfile
+    environment:
+      ASPNETCORE_URLS: http://+:5080
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=${POSTGRES_DB:-fbmcpc};Username=${POSTGRES_USER:-fbmcpc};Password=${POSTGRES_PASSWORD:-fbmcpc};WriteBufferSize=262144
+      Database__MigrateOnStartup: "true"
+      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8080}/realms/fbmcp
+      Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
+      Keycloak__Audience: fbmcp-c
+      Keycloak__ClientId: fbmcp-c
+      Keycloak__RequireHttpsMetadata: "false"
+      Cors__Origins__0: http://localhost:${DAPH_PORT:-4200}
+      Cors__Origins__1: http://127.0.0.1:${DAPH_PORT:-4200}
+      Ingest__Writers: ${FBMCPC_INGEST_WRITERS:-4}
+      License__Dir: /licenses
+    volumes:
+      - ./licenses:/licenses:ro
+    cpus: ${FBMCPC_CPUS:-1.0}
+    ports:
+      - "${FBMCPC_PORT:-5080}:5080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5080/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  daph:
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/daph:${FBMCP_VERSION:-dev}
+    build:
+      context: ../daph
+      dockerfile: ../fbmcp-docker/daph/Dockerfile
+      additional_contexts:
+        docker_cfg: ./daph
+    environment:
+      API_URL: http://localhost:${FBMCPC_PORT:-5080}
+      KEYCLOAK_AUTHORITY: http://localhost:${KEYCLOAK_PORT:-8080}/realms/fbmcp
+      KEYCLOAK_CLIENT_ID: fbmcp-portal
+      ASSIST_URL: http://localhost:${FBMCP_ASSIST_PORT:-5100}
+      MOCK_MODE: "false"
+      <<: *brand
+    ports:
+      - "${DAPH_PORT:-4200}:80"
+    volumes:
+      # nginx serves /licenses/daph.lic as /daph.lic; the portal checks it in the browser.
+      - ./licenses:/licenses:ro
+      - ./brand:/usr/share/nginx/html/brand:ro
+    depends_on:
+      fbmcp-c:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/config.json >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # The MCP server beside fbmcp-c. It keeps no data: every answer is read from fbmcp-c's operator API, as the
+  # signed-in user (Keycloak token exchange). See ../fbmcp-ai/mcp/fbmcp-query/README.md.
+  fbmcp-query:
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-query:${FBMCP_VERSION:-dev}
+    build:
+      context: ../fbmcp-ai/mcp/fbmcp-query
+      dockerfile: ../../../fbmcp-docker/fbmcp-query/Dockerfile
+    environment:
+      Urls: http://+:5090
+      FbmcpC__BaseUrl: http://fbmcp-c:5080
+      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8080}/realms/fbmcp
+      Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
+      Keycloak__TokenEndpoint: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
+      Keycloak__RequireHttpsMetadata: "false"
+      Keycloak__ClientId: fbmcp-mcp
+      Keycloak__ClientSecret: ${FBMCP_MCP_CLIENT_SECRET:-fbmcp-mcp-dev-secret-change-me}
+      Keycloak__TargetAudience: fbmcp-c
+      Mcp__PublicUrl: http://localhost:${FBMCP_QUERY_PORT:-5090}/mcp
+      Mcp__PortalUrl: http://localhost:${DAPH_PORT:-4200}
+    cpus: ${FBMCP_QUERY_CPUS:-0.5}
+    ports:
+      - "${FBMCP_QUERY_PORT:-5090}:5090"
+    depends_on:
+      fbmcp-c:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5090/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # daph's AI mode backend: a chat that reads data through fbmcp-query and proposes dashboard tiles, checked by
+  # fbmcp-c. The model is any OpenAI-compatible server (llama.cpp's llama-server, Ollama, vLLM) or the Claude API.
+  # See ../fbmcp-ai/assist/fbmcp-assist/README.md.
+  fbmcp-assist:
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-assist:${FBMCP_VERSION:-dev}
+    build:
+      context: ../fbmcp-ai/assist/fbmcp-assist
+      dockerfile: ../../../fbmcp-docker/fbmcp-assist/Dockerfile
+    environment:
+      Urls: http://+:5100
+      FbmcpC__BaseUrl: http://fbmcp-c:5080
+      Query__McpUrl: http://fbmcp-query:5090/mcp
+      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8080}/realms/fbmcp
+      Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
+      Keycloak__TokenEndpoint: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
+      Keycloak__RequireHttpsMetadata: "false"
+      Keycloak__ClientId: fbmcp-assist
+      Keycloak__ClientSecret: ${FBMCP_ASSIST_CLIENT_SECRET:-fbmcp-assist-dev-secret-change-me}
+      # Default: a llama-server (or Ollama) on the Docker host. For Claude: LLM_PROVIDER=anthropic and ANTHROPIC_API_KEY.
+      Llm__Provider: ${LLM_PROVIDER:-openai}
+      Llm__BaseUrl: ${LLM_BASE_URL:-http://host.docker.internal:8081/v1}
+      Llm__Model: ${LLM_MODEL:-local}
+      Llm__ApiKey: ${LLM_API_KEY:-}
+      # Answers are at most a few sentences; the cap stops a small model that starts repeating itself.
+      Llm__MaxOutputTokens: ${LLM_MAX_OUTPUT_TOKENS:-1024}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      Cors__Origins__0: http://localhost:${DAPH_PORT:-4200}
+    # Model settings an admin changes in daph (Settings > AI model). They win over the Llm__* settings above.
+    volumes:
+      - assist_data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    cpus: ${FBMCP_ASSIST_CPUS:-0.5}
+    ports:
+      - "${FBMCP_ASSIST_PORT:-5100}:5100"
+    depends_on:
+      fbmcp-query:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5100/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  fbmcp-w:
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-w:${FBMCP_VERSION:-dev}
+    build:
+      context: ../fbmcp-w
+      dockerfile: ../fbmcp-docker/fbmcp-w/Dockerfile
+      additional_contexts:
+        fbme: ../fbme
+        fbmp: ../fbmp
+        fbmdr: ../fbmdr
+        docker_cfg: ./fbmcp-w
+    # Share fbmcp-c's network namespace so http://127.0.0.1:5080 is loopback (required by fbmcp-w's
+    # non-TLS safety rule) while still reaching keycloak over the compose network for initial bootstrap.
+    network_mode: "service:fbmcp-c"
+    environment:
+      FBMCP_INSTANCE_ID: ${FBMCP_INSTANCE_ID:-docker-agent-01}
+      FBMCP_WORKFLOWS: ${FBMCP_WORKFLOWS:-always-on-ueh-exceptions,always-on-other-exceptions,always-on-errors,always-on-warnings,always-on-reboots,always-on-xfs-dispense-errors,always-on-xfs-deposit-errors}
+      FBMCP_AUDIT_KEY: ${FBMCP_AUDIT_KEY:-docker-dev-audit-key-change-me-in-production-0123456789}
+      FBMCP_API_TOKEN: ${FBMCP_API_TOKEN:-}
+      FBMCP_API_URL: http://127.0.0.1:5080
+      KEYCLOAK_TOKEN_URL: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
+      KEYCLOAK_BOOTSTRAP_USER: ${KEYCLOAK_BOOTSTRAP_USER:-admin}
+      KEYCLOAK_BOOTSTRAP_PASSWORD: ${KEYCLOAK_BOOTSTRAP_PASSWORD:-admin}
+      # The agent sizes its thread pools and paces itself to its quota, so the kernel rarely has to throttle it.
+      FBMCP_CPU_CORES: ${FBMCP_CPUS:-5.5}
+      FBMCP_SEGMENT_WINDOW: ${FBMCP_SEGMENT_WINDOW:-16}
+    cpus: ${FBMCP_CPUS:-5.5}
+    volumes:
+      - agent_data:/data
+      - ./input:/data/input
+      - ./licenses:/licenses:ro
+    depends_on:
+      fbmcp-c:
+        condition: service_healthy
+    stop_grace_period: 60s
+
+volumes:
+  pgdata:
+  agent_data:
+  assist_data:

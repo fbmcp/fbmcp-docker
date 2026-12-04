@@ -1,0 +1,6 @@
+# Local settings may hold secrets.
+.env
+# The archives to analyze are data, not part of the repository.
+input/*
+!input/.gitkeep
+.DS_Store

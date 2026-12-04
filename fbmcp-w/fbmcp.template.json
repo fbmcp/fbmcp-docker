@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "instanceId": "docker-agent-01",
+  "runtime": {
+    "maxConcurrentRuns": 4,
+    "workDir": "/data/work",
+    "allowedInputRoots": [
+      "/data/input"
+    ]
+  },
+  "workflowsDir": "/data/workflows",
+  "audit": {
+    "dir": "/data/audit",
+    "hmacKey": "${env:FBMCP_AUDIT_KEY}"
+  },
+  "remote": {
+    "enabled": true,
+    "baseUrl": "http://127.0.0.1:5080",
+    "auth": {
+      "type": "bearer",
+      "token": "${env:FBMCP_API_TOKEN}"
+    },
+    "sync": {
+      "intervalSec": 30
+    },
+    "workflows": []
+  },
+  "backup": {
+    "dir": "/data/backup",
+    "mode": "copy"
+  },
+  "cycle": {
+    "inputDir": null,
+    "patterns": [
+      "*.cab",
+      "*.zip"
+    ],
+    "intervalSec": 0
+  }
+}

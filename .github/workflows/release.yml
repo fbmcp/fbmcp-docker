@@ -1,0 +1,139 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+
+# The release pipeline. It is the same in every fbmcp repository (RELEASING.md); this one releases
+# the whole solution. Pushing a tag vX.Y.Z is the only thing that starts it.
+#   1. version  the tag must equal "version" in components.json;
+#   2. ci       ci.yml builds the images and the compose bundle from the component tags in
+#               components.json, and uploads them as dist-* artifacts;
+#   3. publish  pushes the images to the registry (one multi-arch tag X.Y.Z per image), copies every
+#               component's release assets, writes fbmcp-docker-X.Y.Z-SHA256SUMS.txt and creates the
+#               GitHub release with all of it. That release alone holds the full solution.
+#
+# Package names: <component>-X.Y.Z-<platform>.tar.gz (.zip for windows-x64), where <platform> is one of
+# linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64. Files that are not per platform are
+# <component>-X.Y.Z-<name>.<ext>.
+name: release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: check
+        name: Check the tag matches the project version
+        run: |
+          project="$(jq -r .version components.json)"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$project" != "$tag" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the project version '$project' in components.json"
+            exit 1
+          fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
+  publish:
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      REPO: ${{ github.event.repository.name }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      # The two image archives, loaded, need more room than a runner has free.
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/dotnet /opt/hostedtoolcache/CodeQL || true
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Check the package names
+        working-directory: dist
+        run: |
+          bad=0
+          for f in *; do
+            case "$f" in
+              *-"$VERSION"-*) ;;
+              *) echo "::error::$f does not follow <component>-$VERSION-<platform or name>.<ext>"; bad=1 ;;
+            esac
+          done
+          exit $bad
+
+      # Each architecture's images are loaded, pushed under X.Y.Z-<arch>, then joined into X.Y.Z.
+      - name: Push the images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          registry="$(jq -r .registry components.json)"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          images="fbmcp-c daph fbmcp-query fbmcp-assist fbmcp-w"
+          for pair in linux-x64:amd64 linux-arm64:arm64; do
+            platform="${pair%%:*}"
+            arch="${pair#*:}"
+            docker load -i "dist/fbmcp-docker-images-$VERSION-$platform.tar.gz"
+            for image in $images; do
+              docker tag "$registry/$image:$VERSION" "$registry/$image:$VERSION-$arch"
+              docker push "$registry/$image:$VERSION-$arch"
+            done
+          done
+          for image in $images; do
+            docker buildx imagetools create -t "$registry/$image:$VERSION" \
+              "$registry/$image:$VERSION-amd64" "$registry/$image:$VERSION-arm64"
+          done
+
+      # The release of every component at its tag in components.json, so this release holds the full solution.
+      - name: Copy the component releases
+        env:
+          GH_TOKEN: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+        run: |
+          jq -r '.components | to_entries[] | "\(.key) \(.value)"' components.json | while read -r repo tag; do
+            echo "$repo $tag"
+            gh release download "$tag" --repo "${GITHUB_REPOSITORY_OWNER}/$repo" --dir dist
+          done
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- * > "$REPO-$VERSION-SHA256SUMS.txt"
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "The full fbmcp $VERSION solution. Start with fbmcp-docker-$VERSION-compose.tar.gz (README.md inside);"
+            echo "every setting of every component is in fbmcp-docker-$VERSION-configuration.md."
+            echo
+            echo "| Component | Release |"
+            echo "|---|---|"
+            jq -r --arg o "$GITHUB_REPOSITORY_OWNER" '.components | to_entries[] | "| \(.key) | [\(.value)](https://github.com/\($o)/\(.key)/releases/tag/\(.value)) |"' components.json
+            echo
+            echo "Images: \`$(jq -r .registry components.json)/<fbmcp-c|daph|fbmcp-query|fbmcp-assist|fbmcp-w>:$VERSION\` (linux/amd64, linux/arm64)."
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$REPO $VERSION" \
+            --notes-file notes.md \
+            --verify-tag
