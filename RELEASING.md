@@ -67,7 +67,7 @@ Each archive holds one folder with the same name as the archive, for example
 |---|---|---|
 | fbme | `fbme-X.Y.Z-<platform>` (static and shared library, headers, CMake package) | linux-x64, linux-arm64, macos-arm64, windows-x64 |
 | fbmp | `fbmp-X.Y.Z-<platform>` (same, PCRE2 linked in) | linux-x64, linux-arm64, macos-arm64, windows-x64 |
-| fbmdr | `fbmdr-X.Y.Z-<platform>` (libraries, headers, `fbmdr-cli`) | linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64 |
+| fbmdr | `fbmdr-X.Y.Z-<platform>` (libraries, headers, `fbmdr-cli`) | linux-x64, linux-arm64, macos-arm64, windows-x64 |
 | fbmcp-w | `fbmcp-w-X.Y.Z-<platform>` (NativeAOT `fbmcp` with the three libraries, schemas, examples) | linux-x64, linux-arm64, macos-arm64, windows-x64 (may be missing, see `fbmcp-w/docs/features/deployment.md`) |
 | fbmcp-c | `fbmcp-c-X.Y.Z-<platform>` (self-contained API); `fbmcp-c-X.Y.Z-{operator,agent,ingest}.openapi.json` | linux-x64, linux-arm64, windows-x64 |
 | daph | `daph-X.Y.Z-web.tar.gz` (the built portal, for any web server) | any |
