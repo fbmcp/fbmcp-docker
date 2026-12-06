@@ -13,7 +13,7 @@ each component has the same sections, and each setting is one table row.
 - A dash (`-`) in **Default** means "not set". A dash in **Values** means any value of the type.
 - Paths are relative to the setting's own file unless the row says otherwise.
 - `X.Y.Z` is a version. `<platform>` is one of `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64`, `windows-x64`.
-- For .NET services (fbmcp-c, fbmcp-query, fbmcp-assist), a setting `A:B:C` can also be set as the environment variable `A__B__C`,
+- For .NET services (fbmcp-c, fbmcp-query, fbmcp-admin, fbmcp-assist), a setting `A:B:C` can also be set as the environment variable `A__B__C`,
   and a list item `A:B:0` as `A__B__0`. Environment variables win over `appsettings.json`.
 - Secrets (passwords, keys, tokens) are marked **secret**. Never commit them.
 
@@ -28,7 +28,7 @@ each component has the same sections, and each setting is one table row.
 | 5 | [fbme](#5-fbme) | fbme | Library: archive extraction (ZIP, CAB). |
 | 6 | [fbmp](#6-fbmp) | fbmp | Library: log parsing and filtering. |
 | 7 | [fbmdr](#7-fbmdr) | fbmdr | Library: reports (CSV, JSON, Excel, SQLite, DuckDB, HTTP). |
-| 8 | [fbmcp-query](#8-fbmcp-query) | fbmcp-ai | MCP server beside fbmcp-c (HTTP). |
+| 8 | [fbmcp-query](#8-fbmcp-query) | fbmcp-ai | MCP server beside fbmcp-c (HTTP). Also [fbmcp-admin](#fbmcp-admin), which configures the portal. |
 | 9 | [fbmcp-assist](#9-fbmcp-assist) | fbmcp-ai | Backend of daph's AI mode. |
 | 10 | [Local MCP servers](#10-local-mcp-servers-fbme-mcp-fbmp-mcp-fbmdr-mcp-fbmcp-w-mcp) | fbmcp-ai | fbme-mcp, fbmp-mcp, fbmdr-mcp, fbmcp-w-mcp (stdio). |
 | 11 | [fbmcp-l](#11-fbmcp-l) | fbmcp-l | The license tool and token format. |
@@ -57,6 +57,7 @@ services as the setting named in **Sets**. After a change: `docker compose up -d
 | `FBMCPC_PORT` | int | `5080` | 1-65535 | fbmcp-c's port on the host. |
 | `FBMCP_QUERY_PORT` | int | `5090` | 1-65535 | fbmcp-query's port on the host. |
 | `FBMCP_ASSIST_PORT` | int | `5100` | 1-65535 | fbmcp-assist's port on the host. |
+| `FBMCP_ADMIN_PORT` | int | `5110` | 1-65535 | fbmcp-admin's port on the host. |
 | `KEYCLOAK_PORT` | int | `8080` | 1-65535 | Keycloak's port on the host. Also part of every service's Keycloak address. |
 | `POSTGRES_PORT` | int | `5432` | 1-65535 | PostgreSQL's port on the host. |
 
@@ -83,6 +84,7 @@ services as the setting named in **Sets**. After a change: `docker compose up -d
 | `KEYCLOAK_ADMIN_PASSWORD` | string, **secret** | `admin` | - | Admin console password. |
 | `FBMCP_MCP_CLIENT_SECRET` | string, **secret** | `fbmcp-mcp-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-mcp` (fbmcp-query). Must equal the secret in `keycloak/fbmcp-realm.json`. |
 | `FBMCP_ASSIST_CLIENT_SECRET` | string, **secret** | `fbmcp-assist-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-assist`. Must equal the secret in `keycloak/fbmcp-realm.json`. |
+| `FBMCP_ADMIN_CLIENT_SECRET` | string, **secret** | `fbmcp-admin-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-admin`. Must equal the secret in `keycloak/fbmcp-realm.json`. |
 
 ### fbmcp-c
 
@@ -111,15 +113,16 @@ The folder `input/` is the agent's inbox (`/data/input`); `licenses/` holds the 
 | Setting | Type | Default | Values | Meaning | Sets |
 |---|---|---|---|---|---|
 | `FBMCP_QUERY_CPUS` | number | `0.5` | > 0 | CPU limit of fbmcp-query. | - |
+| `FBMCP_ADMIN_CPUS` | number | `0.25` | > 0 | CPU limit of fbmcp-admin. | - |
 | `FBMCP_ASSIST_CPUS` | number | `0.5` | > 0 | CPU limit of fbmcp-assist. | - |
 | `LLM_PROVIDER` | enum | `openai` | `openai`, `anthropic` | Which model API AI mode uses. `openai` is any OpenAI-compatible server. | `Llm:Provider` |
-| `LLM_BASE_URL` | URL | `http://host.docker.internal:8081/v1` | - | The OpenAI-compatible server (llama.cpp `llama-server`, Ollama `…:11434/v1`, LM Studio `…:1234/v1`, vLLM). | `Llm:BaseUrl` |
-| `LLM_MODEL` | string | `local` | the server's model name | The model. | `Llm:Model` |
+| `LLM_BASE_URL` | URL | empty | - | The OpenAI-compatible server (llama.cpp `llama-server` `http://host.docker.internal:8081/v1`, Ollama `…:11434/v1`, LM Studio `…:1234/v1`, vLLM). With `LLM_MODEL`, it switches AI mode on. | `Llm:BaseUrl` |
+| `LLM_MODEL` | string | empty | the server's model name | The model. Empty: AI mode stays off (unless an admin sets a model in daph). | `Llm:Model` |
 | `LLM_API_KEY` | string, **secret** | empty | - | API key of the model server, if it needs one. | `Llm:ApiKey` |
 | `LLM_MAX_OUTPUT_TOKENS` | int | `1024` | ≥ 1 | Longest answer in tokens. | `Llm:MaxOutputTokens` |
 | `ANTHROPIC_API_KEY` | string, **secret** | empty | - | Claude API key, with `LLM_PROVIDER=anthropic`. Questions and the data the tools read then go to Anthropic. | - |
 
-An admin can also choose the model in daph (Settings > AI model). That choice is kept in the `assist_data` volume and wins over the `LLM_*` settings.
+AI mode is off until a model is set up. An admin can also choose the model in daph (Settings > AI model), and switch AI mode off there. That choice is kept in the `assist_data` volume and wins over the `LLM_*` settings: after a switch-off, they and `ANTHROPIC_API_KEY` are ignored until an admin switches AI mode on again.
 
 ### Branding (daph and the sign-in page)
 
@@ -466,6 +469,23 @@ Supported formats: ZIP and CAB, also nested in each other. Details: `fbme/docs/f
 | `Keycloak:TargetAudience` | string | `fbmcp-c` | client id | Audience of the exchanged token. |
 | `Mcp:PublicUrl` | URL | `http://localhost:5090/mcp` | - | The MCP endpoint as clients reach it (OAuth metadata). |
 | `Mcp:PortalUrl` | URL | - | - | daph's address, for links in answers. |
+
+### fbmcp-admin
+
+The MCP server that configures the portal (`fbmcp-ai/mcp/fbmcp-admin`). Settings as fbmcp-query; model:
+`src/Fbmcp.Admin/AdminOptions.cs`.
+
+| Setting | Type | Default | Values | Meaning |
+|---|---|---|---|---|
+| `Urls` | URL list | `http://localhost:5000` (`http://+:5110` in Docker) | `;`-separated | Where it listens. |
+| `FbmcpC:BaseUrl` / `:Timeout` | URL / duration | `http://localhost:5080` / `00:00:30` | - | fbmcp-c: workflows, agents, credentials, licenses. |
+| `Assist:BaseUrl` | URL | `http://localhost:5100` | empty: no AI mode tools | fbmcp-assist: AI mode on or off, and its model. |
+| `Assist:Audience` / `:Timeout` | string / duration | `fbmcp-assist` / `00:01:30` | - | fbmcp-assist's client id; per call (trying a model waits up to a minute). |
+| `Keycloak:Authority` / `:MetadataAddress` / `:RequireHttpsMetadata` / `:TokenEndpoint` | as fbmcp-query | | | |
+| `Keycloak:ClientId` | string | `fbmcp-admin` | client id | This server's client. Incoming tokens must carry it as audience. |
+| `Keycloak:ClientSecret` | string, **secret** | empty | - | For the token exchange that calls fbmcp-c and fbmcp-assist as the signed-in user. |
+| `Keycloak:FbmcpCAudience` | string | `fbmcp-c` | client id | fbmcp-c's client id, the first audience of the exchanged token. |
+| `Mcp:PublicUrl` | URL | `http://localhost:5110/mcp` | - | The MCP endpoint as clients reach it (OAuth metadata). |
 
 ---
 

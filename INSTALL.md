@@ -11,6 +11,7 @@ and builds nothing: it runs the release's images.
 | `daph` | The portal | http://localhost:4200 |
 | `fbmcp-c` | The API (control plane) | http://localhost:5080 (health: `/health/ready`) |
 | `fbmcp-query` | The MCP server for AI agents | http://localhost:5090/mcp |
+| `fbmcp-admin` | The MCP server that configures the portal | http://localhost:5110/mcp |
 | `fbmcp-assist` | The backend of the portal's AI mode | http://localhost:5100 |
 | `fbmcp-w` | The agent that analyzes the archives in `input/` | none |
 | `keycloak` | Sign-in (Keycloak 26.4) | http://localhost:8080 |

@@ -3,10 +3,11 @@
 Linux Docker orchestration for the full fbmcp stack:
 
 - **postgres**: PostgreSQL 17 (`postgres:17`)
-- **keycloak**: Keycloak 26.4 with an auto-imported `fbmcp` realm (`fbmcp-c`, `fbmcp-portal`, `fbmcp-mcp`, `fbmcp-mcp-client`, `fbmcp-assist`, demo users)
+- **keycloak**: Keycloak 26.4 with an auto-imported `fbmcp` realm (`fbmcp-c`, `fbmcp-portal`, `fbmcp-mcp`, `fbmcp-mcp-client`, `fbmcp-admin`, `fbmcp-assist`, demo users)
 - **fbmcp-c**: ASP.NET Core 10 API
 - **daph**: Angular 22 portal served via nginx
 - **fbmcp-query**: the MCP server beside fbmcp-c ([fbmcp-ai/mcp/fbmcp-query](../fbmcp-ai/mcp/fbmcp-query))
+- **fbmcp-admin**: the MCP server that configures the portal ([fbmcp-ai/mcp/fbmcp-admin](../fbmcp-ai/mcp/fbmcp-admin))
 - **fbmcp-assist**: the backend of daph's AI mode ([fbmcp-ai/assist/fbmcp-assist](../fbmcp-ai/assist/fbmcp-assist))
 - **fbmcp-w**: NativeAOT Linux agent compiled with native `fbme`, `fbmp`, and `fbmdr` shared libraries
 
@@ -52,20 +53,25 @@ Optional: copy `.env.example` to `.env` to customize ports or credentials.
 | Portal (`daph`) | http://localhost:4200 | Sign in via Keycloak |
 | API (`fbmcp-c`) | http://localhost:5080 | Health: `/health/ready` |
 | MCP (`fbmcp-query`) | http://localhost:5090/mcp | Sign in with client `fbmcp-mcp-client` |
+| MCP (`fbmcp-admin`) | http://localhost:5110/mcp | Configures the portal. Sign in with client `fbmcp-mcp-client` |
 | AI mode (`fbmcp-assist`) | http://localhost:5100 | Called by daph; needs a model (below) |
 | Keycloak | http://localhost:8080 | Admin console: `admin` / `admin` |
 | PostgreSQL | `localhost:5432` | `fbmcpc` / `fbmcpc`, db `fbmcpc` |
 
 ## AI mode
 
-daph's AI mode needs a model. fbmcp-assist does not run one: it calls a model server.
+AI mode is off until a model is set up. fbmcp-assist does not run one: it calls a model server.
 
 An admin can also choose the model in daph, under Settings > AI model. That choice is kept in the `assist_data` volume and wins over the `LLM_*` variables below. Remove the volume to go back to them.
 
-- **Local (default).** Start an OpenAI-compatible server on the Docker host at port 8081, for example llama.cpp:
+An admin can switch AI mode off there too. That stops running answers, closes the connections to the model, wipes the
+saved API key, and stays off after a restart: the `LLM_*` variables and `ANTHROPIC_API_KEY` are then ignored until an
+admin switches AI mode on again with a model and key.
+
+- **Local.** Start an OpenAI-compatible server on the Docker host at port 8081, for example llama.cpp:
   `llama-server -m model.gguf --jinja --port 8081 --host 0.0.0.0`. `--jinja` turns on tool calls. Use an instruct model
-  with tool calls, 7B or larger. Set `LLM_BASE_URL` for another address (Ollama: `http://host.docker.internal:11434/v1`)
-  and `LLM_MODEL` for the model name the server knows.
+  with tool calls, 7B or larger. Set `LLM_BASE_URL=http://host.docker.internal:8081/v1` (Ollama:
+  `http://host.docker.internal:11434/v1`) and `LLM_MODEL` to the model name the server knows.
 - **Ollama.** Ollama's OpenAI API uses a short context (4096 tokens) unless the model says otherwise, and the tool
   list alone is longer. Make a copy of the model with a larger context, then point `.env` at it:
 
@@ -86,7 +92,7 @@ An admin can also choose the model in daph, under Settings > AI model. That choi
 - **Claude.** Set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. Questions and data that the tools read then go to
   Anthropic; daph shows this to the user.
 
-Without a model, the portal works as before and AI mode shows that the model cannot be reached.
+Without a model, the portal works as before, without Ask and the chat.
 
 ## Branding
 

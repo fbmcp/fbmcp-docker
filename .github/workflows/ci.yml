@@ -3,7 +3,7 @@
 
 # Builds the whole fbmcp solution from the repositories at the tags in components.json, and
 # packages it (uploaded as dist-* artifacts):
-#   images  the five fbmcp images (fbmcp-c, daph, fbmcp-query, fbmcp-assist, fbmcp-w) built on
+#   images  the six fbmcp images (fbmcp-c, daph, fbmcp-query, fbmcp-admin, fbmcp-assist, fbmcp-w) built on
 #           native linux/amd64 and linux/arm64 runners, saved together with postgres and keycloak
 #           for offline installs: fbmcp-docker-images-X.Y.Z-linux-{x64,arm64}.tar.gz.
 #   bundle  everything needed to run the release images: fbmcp-docker-X.Y.Z-compose.tar.gz (with
@@ -105,7 +105,7 @@ jobs:
 
       - name: Build the images
         working-directory: fbmcp-docker
-        run: docker compose build fbmcp-c daph fbmcp-query fbmcp-assist fbmcp-w
+        run: docker compose build fbmcp-c daph fbmcp-query fbmcp-admin fbmcp-assist fbmcp-w
 
       - name: Pull the third-party images
         working-directory: fbmcp-docker

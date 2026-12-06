@@ -181,6 +181,37 @@ services:
       timeout: 5s
       retries: 10
 
+  # The MCP server that configures the portal: workflows and rules, agents and credentials, licenses, and AI mode
+  # (fbmcp-assist). It acts as the signed-in user; fbmcp-c and fbmcp-assist check the roles.
+  # See ../fbmcp-ai/mcp/fbmcp-admin/README.md.
+  fbmcp-admin:
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-admin:${FBMCP_VERSION:-dev}
+    build:
+      context: ../fbmcp-ai/mcp/fbmcp-admin
+      dockerfile: ../../../fbmcp-docker/fbmcp-admin/Dockerfile
+    environment:
+      Urls: http://+:5110
+      FbmcpC__BaseUrl: http://fbmcp-c:5080
+      Assist__BaseUrl: http://fbmcp-assist:5100
+      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8080}/realms/fbmcp
+      Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
+      Keycloak__TokenEndpoint: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
+      Keycloak__RequireHttpsMetadata: "false"
+      Keycloak__ClientId: fbmcp-admin
+      Keycloak__ClientSecret: ${FBMCP_ADMIN_CLIENT_SECRET:-fbmcp-admin-dev-secret-change-me}
+      Mcp__PublicUrl: http://localhost:${FBMCP_ADMIN_PORT:-5110}/mcp
+    cpus: ${FBMCP_ADMIN_CPUS:-0.25}
+    ports:
+      - "${FBMCP_ADMIN_PORT:-5110}:5110"
+    depends_on:
+      fbmcp-c:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5110/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   # daph's AI mode backend: a chat that reads data through fbmcp-query and proposes dashboard tiles, checked by
   # fbmcp-c. The model is any OpenAI-compatible server (llama.cpp's llama-server, Ollama, vLLM) or the Claude API.
   # See ../fbmcp-ai/assist/fbmcp-assist/README.md.
@@ -199,16 +230,18 @@ services:
       Keycloak__RequireHttpsMetadata: "false"
       Keycloak__ClientId: fbmcp-assist
       Keycloak__ClientSecret: ${FBMCP_ASSIST_CLIENT_SECRET:-fbmcp-assist-dev-secret-change-me}
-      # Default: a llama-server (or Ollama) on the Docker host. For Claude: LLM_PROVIDER=anthropic and ANTHROPIC_API_KEY.
+      # AI mode is off until a model is set up: here (LLM_BASE_URL + LLM_MODEL for a local server, or
+      # LLM_PROVIDER=anthropic and ANTHROPIC_API_KEY for Claude), or by an admin in daph (Settings > AI model).
       Llm__Provider: ${LLM_PROVIDER:-openai}
-      Llm__BaseUrl: ${LLM_BASE_URL:-http://host.docker.internal:8081/v1}
-      Llm__Model: ${LLM_MODEL:-local}
+      Llm__BaseUrl: ${LLM_BASE_URL:-}
+      Llm__Model: ${LLM_MODEL:-}
       Llm__ApiKey: ${LLM_API_KEY:-}
       # Answers are at most a few sentences; the cap stops a small model that starts repeating itself.
       Llm__MaxOutputTokens: ${LLM_MAX_OUTPUT_TOKENS:-1024}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       Cors__Origins__0: http://localhost:${DAPH_PORT:-4200}
-    # Model settings an admin changes in daph (Settings > AI model). They win over the Llm__* settings above.
+    # Model settings an admin changes in daph (Settings > AI model), and whether AI mode was switched off there.
+    # They win over the Llm__* settings above.
     volumes:
       - assist_data:/app/data
     extra_hosts:

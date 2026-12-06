@@ -90,7 +90,7 @@ jobs:
         run: |
           registry="$(jq -r .registry components.json)"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          images="fbmcp-c daph fbmcp-query fbmcp-assist fbmcp-w"
+          images="fbmcp-c daph fbmcp-query fbmcp-admin fbmcp-assist fbmcp-w"
           for pair in linux-x64:amd64 linux-arm64:arm64; do
             platform="${pair%%:*}"
             arch="${pair#*:}"
@@ -130,7 +130,7 @@ jobs:
             echo "|---|---|"
             jq -r --arg o "$GITHUB_REPOSITORY_OWNER" '.components | to_entries[] | "| \(.key) | [\(.value)](https://github.com/\($o)/\(.key)/releases/tag/\(.value)) |"' components.json
             echo
-            echo "Images: \`$(jq -r .registry components.json)/<fbmcp-c|daph|fbmcp-query|fbmcp-assist|fbmcp-w>:$VERSION\` (linux/amd64, linux/arm64)."
+            echo "Images: \`$(jq -r .registry components.json)/<fbmcp-c|daph|fbmcp-query|fbmcp-admin|fbmcp-assist|fbmcp-w>:$VERSION\` (linux/amd64, linux/arm64)."
           } > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \

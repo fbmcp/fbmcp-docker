@@ -121,6 +121,48 @@
       ]
     },
     {
+      "clientId": "fbmcp-admin",
+      "name": "fbmcp-admin MCP server",
+      "description": "The portal-configuration MCP server's own client. It accepts tokens for audience fbmcp-admin and exchanges them for one token for fbmcp-c and fbmcp-assist.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "fbmcp-admin-dev-secret-change-me",
+      "fullScopeAllowed": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "fbmcp-c-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fbmcp-c",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "fbmcp-assist-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fbmcp-assist",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "fbmcp-assist",
       "name": "fbmcp-assist (daph AI mode)",
       "description": "daph's AI mode backend. It accepts daph's tokens (audience fbmcp-assist) and exchanges them for fbmcp-query (fbmcp-mcp) and fbmcp-c tokens.",
@@ -165,7 +207,7 @@
     {
       "clientId": "fbmcp-mcp-client",
       "name": "MCP clients (Claude, IDEs, MCP Inspector)",
-      "description": "Public client MCP clients sign in with. Its tokens are only for fbmcp-mcp.",
+      "description": "Public client MCP clients sign in with. Its tokens are only for fbmcp-mcp (fbmcp-query) and fbmcp-admin.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -191,6 +233,17 @@
           "consentRequired": false,
           "config": {
             "included.client.audience": "fbmcp-mcp",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "fbmcp-admin-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fbmcp-admin",
             "id.token.claim": "false",
             "access.token.claim": "true"
           }
