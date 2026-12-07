@@ -92,6 +92,9 @@ services:
     build:
       context: ../fbmcp-c
       dockerfile: ../fbmcp-docker/fbmcp-c/Dockerfile
+      # The workflow sandbox's fbmcp-w comes from the fbmcp-w image built here.
+      additional_contexts:
+        fbmcp_w: service:fbmcp-w
     environment:
       ASPNETCORE_URLS: http://+:5080
       ConnectionStrings__Database: Host=postgres;Port=5432;Database=${POSTGRES_DB:-fbmcpc};Username=${POSTGRES_USER:-fbmcpc};Password=${POSTGRES_PASSWORD:-fbmcpc};WriteBufferSize=262144
@@ -105,6 +108,9 @@ services:
       Cors__Origins__1: http://127.0.0.1:${DAPH_PORT:-4200}
       Ingest__Writers: ${FBMCPC_INGEST_WRITERS:-4}
       License__Dir: /licenses
+      # The workflow sandbox (daph: /sandbox): fbmcp-w in the image, with the fbmcp-w, fbme, fbmp and
+      # fbmdr licenses from /licenses.
+      Sandbox__Enabled: ${FBMCPC_SANDBOX:-true}
     volumes:
       - ./licenses:/licenses:ro
     cpus: ${FBMCPC_CPUS:-1.0}

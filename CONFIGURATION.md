@@ -92,6 +92,7 @@ services as the setting named in **Sets**. After a change: `docker compose up -d
 |---|---|---|---|---|---|
 | `FBMCPC_INGEST_WRITERS` | int | `4` | ≥ 1 | Concurrent database COPY sessions for ingest. | `Ingest:Writers` |
 | `FBMCPC_CPUS` | number | `1.0` | > 0 | CPU limit of the container. | - |
+| `FBMCPC_SANDBOX` | bool | `true` | `true`, `false` | The workflow sandbox (daph's `/sandbox`). The image carries fbmcp-w in `/app/fbmcp-w`; it reads the `fbmcp-w`, `fbme`, `fbmp` and `fbmdr` licenses from `/licenses`. | `Sandbox:Enabled` |
 
 ### fbmcp-w (the agent)
 
