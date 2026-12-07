@@ -21,6 +21,10 @@ This README builds the stack from the source repositories. To run a released ver
 | [CONFIGURATION.md](CONFIGURATION.md) | Every setting of every component, for people and AI agents. |
 | [components.json](components.json) | The release tags of the repositories that make up one fbmcp version. |
 
+## Architecture
+
+See [docs/architecture.md](docs/architecture.md): the services, how the images are built, start-up, the Keycloak realm and the release pipeline, with diagrams.
+
 ## Prerequisites
 
 All repositories checked out side by side under the same parent directory:
