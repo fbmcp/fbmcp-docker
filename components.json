@@ -1,15 +1,15 @@
 {
   "$comment": "The fbmcp release: its version (the fbmcp-docker tag vX.Y.Z must equal it), the registry its images are pushed to, and the release tag of every repository it is built from.",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "registry": "ghcr.io/fbmcp",
   "components": {
-    "fbme": "v2.0.0",
-    "fbmp": "v2.0.0",
-    "fbmdr": "v2.0.0",
-    "fbmcp-w": "v2.0.0",
-    "fbmcp-c": "v2.0.0",
-    "daph": "v2.0.0",
-    "fbmcp-ai": "v2.0.1",
-    "fbmcp-l": "v2.0.0"
+    "fbme": "v3.0.0",
+    "fbmp": "v3.0.0",
+    "fbmdr": "v3.0.0",
+    "fbmcp-w": "v3.0.0",
+    "fbmcp-c": "v3.0.0",
+    "daph": "v3.0.0",
+    "fbmcp-ai": "v3.0.0",
+    "fbmcp-l": "v3.0.0"
   }
 }
