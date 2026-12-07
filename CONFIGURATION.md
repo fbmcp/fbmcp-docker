@@ -607,7 +607,6 @@ Only for building from source. Release packages and images use the values in **R
 | `FBMP_WITH_PCRE2` | fbmp | enum | `AUTO` | `ON` | Regex filters with PCRE2 (`AUTO`, `ON`, `OFF`). |
 | `FBMP_PCRE2_STATIC`, `FBMP_PCRE2_INCLUDE`, `FBMP_PCRE2_LIBRARY` | fbmp | bool, path, path | `OFF`, -, - | static PCRE2 | Link PCRE2 statically from these paths. |
 | `FBMP_EXTRA_PARSERS` | fbmp | list | empty | empty | Folders of parsers to compile in (each with `parser.cmake`). |
-| `FBMP_BUILD_FBME_BRIDGE`, `FBMP_FBME_DIR` | fbmp | bool, path | `ON`, `../fbme` | - | Build the fbme bridge examples. |
 | `FBMDR_NATIVE` | fbmdr | bool | `ON` | `OFF` | Tune for the build machine's CPU (`-march=native`). |
 | `FBMDR_CURL` | fbmdr | bool | `ON` | `ON` | HTTP reporter (libcurl). |
 | `FBMDR_DUCKDB`, `FBMDR_DUCKDB_DIR` | fbmdr | bool, path | `OFF`, - | `OFF` | DuckDB reporter. |
