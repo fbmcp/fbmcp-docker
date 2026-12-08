@@ -59,8 +59,14 @@ services as the setting named in **Sets**. After a change: `docker compose up -d
 | `FBMCP_ASSIST_PORT` | int | `5100` | 1-65535 | fbmcp-assist's port on the host. |
 | `FBMCP_ADMIN_PORT` | int | `5110` | 1-65535 | fbmcp-admin's port on the host. |
 | `KEYCLOAK_PORT` | int | `8080` | 1-65535 | Keycloak's port on the host. Also part of the default `KEYCLOAK_URL`. |
-| `POSTGRES_PORT` | int | `5432` | 1-65535 | PostgreSQL's port on the host. |
-| `BIND_ADDRESS` | IP address | empty | a host address (`127.0.0.1`, `10.0.0.5`) | Publish the ports above only on this address. Empty: every address of the host. Use `127.0.0.1` behind a reverse proxy, so only the proxy is reachable from outside. |
+| `EDGE_SUBNET` | CIDR | `172.30.80.0/24` | a private subnet not used on the host | The subnet of the `edge` network, where the proxy and the public services meet. |
+| `PROXY_ADDRESS` | IP address | `172.30.80.10` | an address in `EDGE_SUBNET` | The proxy's fixed address. fbmcp-c believes `X-Forwarded-For` only from it (`ForwardedHeaders:KnownProxies`), so its security log shows the real client address and nobody else can fake one. |
+| `BIND_ADDRESS` | IP address | `127.0.0.1` | a host address (`127.0.0.1`, `10.0.0.5`) | Publish the ports above only on this address. Keep `127.0.0.1` behind the bundled proxy, so only the proxy is reachable from outside. The databases are never published. |
+
+Before anything else starts, the one-shot `preflight` (`preflight/check.sh`) checks `.env`:
+every secret must differ from its published default and be long enough (16 characters for passwords, 32 for client
+secrets and the audit key), every public URL must be `https://`, and `KEYCLOAK_PROXY_HEADERS` must be `xforwarded`.
+Otherwise the stack does not start, and `docker compose logs preflight` says what to change.
 
 ### Public URLs
 
@@ -92,14 +98,20 @@ With this profile:
 
 - Give every public URL its own `https://` host name (for example `portal.example.com`, `auth.example.com`). Two URLs on the same host name are one site to Caddy, and it refuses to start.
 - Point each host name's DNS at the server and open ports 80 and 443. Caddy then gets and renews Let's Encrypt certificates by itself and keeps them in the volume `caddy_data`. For your own certificates, see the comment in `proxy/Caddyfile`.
-- Set `BIND_ADDRESS=127.0.0.1`, so the services' own ports are not reachable from outside.
+- Keep `BIND_ADDRESS` at `127.0.0.1` (the default), so the services' own ports are not reachable from outside.
+- Every site gets HSTS, `X-Content-Type-Options: nosniff` and a `Referrer-Policy`. The API sites are never shown in
+  a frame. Request bodies are limited (33 MB for fbmcp-c, which takes agents' segments; 1-4 MB elsewhere).
+- On `KEYCLOAK_URL`, the admin console (`/admin`) and the master realm answer 404. Manage Keycloak from the server
+  itself (an SSH tunnel to `127.0.0.1:KEYCLOAK_PORT`).
 
 ### PostgreSQL
 
 | Setting | Type | Default | Values | Meaning |
 |---|---|---|---|---|
-| `POSTGRES_USER` | string | `fbmcpc` | - | Database user. Also used in fbmcp-c's connection string. |
-| `POSTGRES_PASSWORD` | string, **secret** | `fbmcpc` | - | Database password. |
+| `POSTGRES_USER` | string | `fbmcpc` | - | PostgreSQL's superuser. Only the one-shot `fbmcpc-db` signs in with it. |
+| `POSTGRES_PASSWORD` | string, **secret** | `fbmcpc` | - | The superuser's password. |
+| `FBMCPC_DB_USER` | string | `fbmcpc_app` | - | fbmcp-c's own role: it owns the database `POSTGRES_DB` and its tables, but is not a superuser and cannot create roles or databases. `fbmcpc-db` creates it and hands it the database on every start (`postgres/app-role.sql`). |
+| `FBMCPC_DB_PASSWORD` | string, **secret** | `fbmcpc_app` | - | Its password. Set again by `fbmcpc-db` on every start. |
 | `POSTGRES_DB` | string | `fbmcpc` | - | Database name. |
 | `POSTGRES_SHARED_BUFFERS` | size | `2GB` | PostgreSQL size (`512MB`, `2GB`) | `shared_buffers`. |
 | `POSTGRES_MAX_WAL_SIZE` | size | `48GB` | PostgreSQL size | `max_wal_size`. Large values mean fewer checkpoints during bulk ingest. |
@@ -115,21 +127,31 @@ With this profile:
 |---|---|---|---|---|
 | `KEYCLOAK_ADMIN` | string | `admin` | - | Admin console user. Created on the first start only. |
 | `KEYCLOAK_ADMIN_PASSWORD` | string, **secret** | `admin` | - | Its password on the first start. After that, change it in the admin console and here together: `keycloak-sync` signs in with it. |
-| `KEYCLOAK_DB_USER` | string | `keycloak` | - | Keycloak's PostgreSQL user, owner of the database `keycloak`. Created by `keycloak-db`. |
-| `KEYCLOAK_DB_PASSWORD` | string, **secret** | `keycloak` | - | That user's password. Set again by `keycloak-db` on every start, so changing it here is enough. |
+| `KEYCLOAK_DB_USER` | string | `keycloak` | - | The user of Keycloak's own PostgreSQL (`keycloak-postgres`). Set when its volume `kcdata` is created. |
+| `KEYCLOAK_DB_PASSWORD` | string, **secret** | `keycloak` | - | That user's password. Set when the volume `kcdata` is created. |
 | `FBMCP_MCP_CLIENT_SECRET` | string, **secret** | `fbmcp-mcp-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-mcp` (fbmcp-query). Set in Keycloak by `keycloak-sync`. |
 | `FBMCP_ASSIST_CLIENT_SECRET` | string, **secret** | `fbmcp-assist-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-assist`. Set in Keycloak by `keycloak-sync`. |
 | `FBMCP_ADMIN_CLIENT_SECRET` | string, **secret** | `fbmcp-admin-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-admin`. Set in Keycloak by `keycloak-sync`. |
 
-Keycloak runs in production mode (`start`) and keeps its data in the database `keycloak` on the stack's PostgreSQL, so
-users, passwords and other changes made in its admin console survive restarts and upgrades. Two one-shot services run
-on every `docker compose up`:
+Keycloak runs in production mode (`start`) and keeps its data in its own PostgreSQL (`keycloak-postgres`, volume
+`kcdata`, on a network only Keycloak reaches), so users, passwords and other changes made in its admin console
+survive restarts and upgrades.
 
-- `keycloak-db` creates the database and its user if they are missing (`keycloak/init-db.sql`), then Keycloak starts.
-- `keycloak-sync` runs once Keycloak is healthy (`keycloak/sync-realm.sh`). Keycloak imports `keycloak/fbmcp-realm.json`
-  only when the realm does not exist yet, so this applies the settings that come from `.env` to the existing realm: the
-  `fbmcp-portal` redirect URIs and web origins (`DAPH_URL`) and the three client secrets. It changes nothing else.
-  Nothing waits for it; if it fails, `docker compose logs keycloak-sync` says why (usually a changed admin password).
+`keycloak-sync` runs on every `docker compose up`, once Keycloak is healthy (`keycloak/sync-realm.sh`). Keycloak
+imports `keycloak/fbmcp-realm.json` only when the realm does not exist yet, so this applies these to the existing
+realm, and changes nothing else:
+
+- TLS required for external clients; brute-force protection (5 failures, then a growing wait up to 15 minutes);
+  passwords of 12 characters or more, not the user name or email, not one of the last 5; access tokens for 5 minutes,
+  sessions for 30 minutes idle and 10 hours at most; login and admin events kept for 90 days;
+- every new user sets up a one-time password at the first sign-in;
+- the `fbmcp-portal` redirect URIs and web origins, from `DAPH_URL` only;
+- no password grant on the public clients `fbmcp-portal` and `fbmcp-mcp-client`;
+- the optional client scope `fbmcp-admin` of `fbmcp-mcp-client`: only an MCP client that asks for it gets a token for
+  fbmcp-admin, with the user's fbmcp-c roles in it;
+- the three client secrets;
+
+If it fails, `docker compose logs keycloak-sync` says why (usually a changed admin password).
 
 Other changes to `keycloak/fbmcp-realm.json` apply only to a new installation. On an existing one, make them in the
 admin console.
@@ -149,9 +171,7 @@ admin console.
 | `FBMCP_INSTANCE_ID` | string | `docker-agent-01` | 1-128 of `A-Z a-z 0-9 . _ -` | The agent's id. On every row it reports. |
 | `FBMCP_WORKFLOWS` | list | the seven `always-on-*` workflows | comma-separated workflow ids | The workflows this agent syncs from fbmcp-c and runs. |
 | `FBMCP_AUDIT_KEY` | string, **secret** | a development key | ≥ 32 characters | HMAC key of the audit trail (`audit.hmacKey`). |
-| `FBMCP_API_TOKEN` | string, **secret** | empty | - | The agent's token for fbmcp-c. Empty: the agent registers itself on first start (with the bootstrap user below) and keeps the token in its volume. |
-| `KEYCLOAK_BOOTSTRAP_USER` | string | `admin` | a realm user with the `admin` role | Used once, to register the agent when `FBMCP_API_TOKEN` is empty. |
-| `KEYCLOAK_BOOTSTRAP_PASSWORD` | string, **secret** | `admin` | - | That user's password. |
+| `FBMCP_API_TOKEN` | string, **secret** | empty | - | The agent's token for fbmcp-c: create the agent and a token in the portal (Agents). Empty: the agent stays off. |
 | `FBMCP_CPUS` | number | `5.5` | > 0 | CPU limit of the container; the agent sizes its thread pools to it (`FBMCP_CPU_CORES`). |
 | `FBMCP_SEGMENT_WINDOW` | int | `16` | 1-256 | Segment requests to fbmcp-c in flight at once. |
 
@@ -168,6 +188,7 @@ The folder `input/` is the agent's inbox (`/data/input`); `licenses/` holds the 
 | `LLM_BASE_URL` | URL | empty | - | The OpenAI-compatible server (llama.cpp `llama-server` `http://host.docker.internal:8081/v1`, Ollama `…:11434/v1`, LM Studio `…:1234/v1`, vLLM). With `LLM_MODEL`, it switches AI mode on. | `Llm:BaseUrl` |
 | `LLM_MODEL` | string | empty | the server's model name | The model. Empty: AI mode stays off (unless an admin sets a model in daph). | `Llm:Model` |
 | `LLM_API_KEY` | string, **secret** | empty | - | API key of the model server, if it needs one. | `Llm:ApiKey` |
+| `LLM_ALLOWED_HOSTS` | comma-separated host names | `host.docker.internal` | - | The model hosts an admin may choose in daph, besides `api.openai.com`, `api.anthropic.com` and the host of `LLM_BASE_URL`. Any other address is refused, so the assistant (and its API key) cannot be pointed at a service inside the stack. | `Llm:AllowedHosts` |
 | `LLM_MAX_OUTPUT_TOKENS` | int | `1024` | ≥ 1 | Longest answer in tokens. | `Llm:MaxOutputTokens` |
 | `ANTHROPIC_API_KEY` | string, **secret** | empty | - | Claude API key, with `LLM_PROVIDER=anthropic`. Questions and the data the tools read then go to Anthropic. | - |
 
@@ -276,7 +297,6 @@ In Docker the container writes it at start from environment variables (**Env** c
 |---|---|---|---|---|---|
 | `apiUrl` | URL | empty | without `/api/v1` | fbmcp-c's base URL. Empty: the portal's own origin (fbmcp-c serves the portal, `Portal:Path`). | `API_URL` |
 | `assistUrl` | URL | empty | - | fbmcp-assist's base URL. Empty: no AI mode. | `ASSIST_URL` |
-| `mock` | bool | `false` | `true`, `false` | Generated data in the browser instead of fbmcp-c. Demos and development only. | `MOCK_MODE` |
 | `auth.authority` | URL | empty | realm URL | Keycloak realm. The portal is a public client (authorization code flow with PKCE). | `KEYCLOAK_AUTHORITY` |
 | `auth.clientId` | string | `fbmcp-portal` | client id | Keycloak client of the portal. Its tokens must carry `fbmcp-c` as audience. | `KEYCLOAK_CLIENT_ID` |
 | `brand.name` | string | empty | - | Product name. | `BRAND_NAME` |
@@ -352,8 +372,9 @@ In the browser, `localStorage` keeps per-user choices such as `daph.theme` (`sys
 | `FBME_LICENSE` / `FBME_LICENSE_FILE`, `FBMP_LICENSE` / `FBMP_LICENSE_FILE`, `FBMDR_LICENSE` / `FBMDR_LICENSE_FILE` | string / path | - | token / file | The libraries' licenses ([12](#12-licenses-at-a-glance)). |
 | `FBME_LIBRARY` / `FBMP_LIBRARY` / `FBMDR_LIBRARY` | path | - | file | Load this native library instead of the packaged one. |
 
-The Docker image adds `FBMCP_INSTANCE_ID`, `FBMCP_WORKFLOWS`, `FBMCP_AUDIT_KEY`, `FBMCP_API_TOKEN`, `FBMCP_API_URL`,
-`KEYCLOAK_TOKEN_URL`, `KEYCLOAK_BOOTSTRAP_USER` and `KEYCLOAK_BOOTSTRAP_PASSWORD`, from which it writes `fbmcp.json` ([1](#fbmcp-w-the-agent)).
+The Docker image adds `FBMCP_INSTANCE_ID`, `FBMCP_WORKFLOWS`, `FBMCP_AUDIT_KEY`, `FBMCP_API_TOKEN` and `FBMCP_API_URL`, from which it writes `fbmcp.json` ([1](#fbmcp-w-the-agent)). The workflow policy lists in `runtime`
+(`allowedPlugins`, `allowedEnv`, `allowedOutputRoots`, `allowedReportHosts`) are empty in `fbmcp-w/fbmcp.template.json`:
+pulled workflows may write only under `/data/work` and send only to fbmcp-c.
 
 ### Workflow config (`workflows/<id>.json`)
 

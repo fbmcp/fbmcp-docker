@@ -4,7 +4,6 @@ set -eu
 API_URL="${API_URL:-http://localhost:5080}"
 KEYCLOAK_AUTHORITY="${KEYCLOAK_AUTHORITY:-http://localhost:8080/realms/fbmcp}"
 KEYCLOAK_CLIENT_ID="${KEYCLOAK_CLIENT_ID:-fbmcp-portal}"
-MOCK_MODE="${MOCK_MODE:-false}"
 # Empty: no AI mode in the portal.
 ASSIST_URL="${ASSIST_URL:-}"
 # The portal's branding, from the BRAND_* settings (see README.md, Branding). All empty: daph's own look.
@@ -30,16 +29,39 @@ if [ -n "$BRAND_KEYS" ]; then
   \"brand\": { $BRAND_KEYS }"
 fi
 
-cat > /usr/share/nginx/html/config.json <<EOF
+# Written to /tmp: nginx runs as a non-root user with a read-only root file system; nginx.conf serves it.
+cat > /tmp/daph-config.json <<EOF
 {
   "apiUrl": "${API_URL}",
   "assistUrl": "${ASSIST_URL}",
-  "mock": ${MOCK_MODE},
   "auth": {
     "authority": "${KEYCLOAK_AUTHORITY}",
     "clientId": "${KEYCLOAK_CLIENT_ID}"
   }${BRAND_ENTRY}
 }
 EOF
+
+# The Content-Security-Policy: scripts only from the portal itself plus the hashed inline scripts of index.html;
+# connections only to the portal, fbmcp-c, Keycloak and fbmcp-assist; frames only from Keycloak (keycloak-js);
+# never shown in a frame. Angular sets inline styles, so style-src allows them.
+origin() { printf '%s' "$1" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/?]+).*#\1#'; }
+KC_ORIGIN="$(origin "$KEYCLOAK_AUTHORITY")"
+CONNECT="'self' $(origin "$API_URL") $KC_ORIGIN"
+[ -n "$ASSIST_URL" ] && CONNECT="$CONNECT $(origin "$ASSIST_URL")"
+STYLE="'self' 'unsafe-inline'"
+FONT="'self' data:"
+if [ -n "${BRAND_FONT_CSS:-}" ]; then
+  # An external font stylesheet (Google Fonts, for example) loads its font files from another host.
+  STYLE="$STYLE $(origin "$BRAND_FONT_CSS")"
+  FONT="$FONT https:"
+fi
+SCRIPT_HASHES="$(cat /etc/nginx/csp-script-hashes 2>/dev/null || true)"
+CSP="default-src 'self'; script-src 'self' $SCRIPT_HASHES; style-src $STYLE; font-src $FONT; img-src 'self' data: blob:; connect-src $CONNECT; frame-src $KC_ORIGIN; form-action 'self' $KC_ORIGIN; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+cat > /tmp/daph-security-headers.conf <<HEADERS
+add_header Content-Security-Policy "$CSP" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header X-Frame-Options "DENY" always;
+HEADERS
 
 exec nginx -g 'daemon off;'

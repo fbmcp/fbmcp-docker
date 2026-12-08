@@ -2,11 +2,36 @@
   "realm": "fbmcp",
   "enabled": true,
   "loginTheme": "daph",
-  "sslRequired": "none",
+  "sslRequired": "external",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "maxDeltaTimeSeconds": 43200,
+  "quickLoginCheckMilliSeconds": 1000,
+  "minimumQuickLoginWaitSeconds": 60,
+  "passwordPolicy": "length(12) and notUsername and notEmail and passwordHistory(5)",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "offlineSessionIdleTimeout": 86400,
+  "offlineSessionMaxLifespanEnabled": true,
+  "offlineSessionMaxLifespan": 604800,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "eventsExpiration": 7776000,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
   "roles": {
     "realm": [
       {
@@ -51,15 +76,12 @@
       "fullScopeAllowed": true,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": true,
+      "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "${DAPH_URL}/*",
-        "http://127.0.0.1:4200/*"
+        "${DAPH_URL}/*"
       ],
       "webOrigins": [
-        "${DAPH_URL}",
-        "http://127.0.0.1:4200",
-        "+"
+        "${DAPH_URL}"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256"
@@ -207,14 +229,14 @@
     {
       "clientId": "fbmcp-mcp-client",
       "name": "MCP clients (Claude, IDEs, MCP Inspector)",
-      "description": "Public client MCP clients sign in with. Its tokens are only for fbmcp-mcp (fbmcp-query) and fbmcp-admin.",
+      "description": "Public client MCP clients sign in with. Its tokens are for fbmcp-mcp (fbmcp-query); with the optional scope fbmcp-admin (keycloak/sync-realm.sh) also for fbmcp-admin.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
       "fullScopeAllowed": false,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": true,
+      "directAccessGrantsEnabled": false,
       "redirectUris": [
         "http://localhost:*",
         "http://127.0.0.1:*"
@@ -236,93 +258,8 @@
             "id.token.claim": "false",
             "access.token.claim": "true"
           }
-        },
-        {
-          "name": "fbmcp-admin-audience",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-audience-mapper",
-          "consentRequired": false,
-          "config": {
-            "included.client.audience": "fbmcp-admin",
-            "id.token.claim": "false",
-            "access.token.claim": "true"
-          }
         }
       ]
-    }
-  ],
-  "users": [
-    {
-      "username": "admin",
-      "enabled": true,
-      "emailVerified": true,
-      "firstName": "Fbmcp",
-      "lastName": "Admin",
-      "email": "admin@fbmcp.local",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "admin",
-          "temporary": false
-        }
-      ],
-      "realmRoles": [
-        "offline_access"
-      ],
-      "clientRoles": {
-        "fbmcp-c": [
-          "admin",
-          "operator",
-          "viewer"
-        ]
-      }
-    },
-    {
-      "username": "operator",
-      "enabled": true,
-      "emailVerified": true,
-      "firstName": "Fbmcp",
-      "lastName": "Operator",
-      "email": "operator@fbmcp.local",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "operator",
-          "temporary": false
-        }
-      ],
-      "realmRoles": [
-        "offline_access"
-      ],
-      "clientRoles": {
-        "fbmcp-c": [
-          "operator",
-          "viewer"
-        ]
-      }
-    },
-    {
-      "username": "viewer",
-      "enabled": true,
-      "emailVerified": true,
-      "firstName": "Fbmcp",
-      "lastName": "Viewer",
-      "email": "viewer@fbmcp.local",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "viewer",
-          "temporary": false
-        }
-      ],
-      "realmRoles": [
-        "offline_access"
-      ],
-      "clientRoles": {
-        "fbmcp-c": [
-          "viewer"
-        ]
-      }
     }
   ]
 }

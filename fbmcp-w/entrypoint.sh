@@ -2,13 +2,12 @@
 # Copyright (c) 2026 Ioannis Brant-Ioannidis
 # SPDX-License-Identifier: MIT
 #
-# Bootstraps the fbmcp-w agent against fbmcp-c (if no FBMCP_API_TOKEN is given),
-# writes /data/fbmcp.json, and runs `fbmcp serve`.
+# Writes /data/fbmcp.json and runs `fbmcp serve` with the agent token in FBMCP_API_TOKEN. An admin creates the agent
+# and its token in the portal (Agents). Without a token the agent stays off.
 set -euo pipefail
 
 INSTANCE_ID="${FBMCP_INSTANCE_ID:-docker-agent-01}"
 API_URL="${FBMCP_API_URL:-http://127.0.0.1:5080}"
-TOKEN_FILE="/data/agent.token"
 CONFIG_FILE="/data/fbmcp.json"
 
 mkdir -p /data/work /data/workflows /data/audit /data/backup /data/input
@@ -23,53 +22,9 @@ done
 curl -fsS "${API_URL}/health/ready" >/dev/null
 
 if [ -z "${FBMCP_API_TOKEN:-}" ]; then
-  if [ -f "$TOKEN_FILE" ]; then
-    FBMCP_API_TOKEN="$(cat "$TOKEN_FILE")"
-  else
-    echo "Bootstrapping agent '${INSTANCE_ID}' via Keycloak and fbmcp-c ..."
-    KC_TOKEN_URL="${KEYCLOAK_TOKEN_URL:-http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token}"
-    KC_USER="${KEYCLOAK_BOOTSTRAP_USER:-admin}"
-    KC_PASS="${KEYCLOAK_BOOTSTRAP_PASSWORD:-admin}"
-
-    ADMIN_JWT=""
-    for _ in $(seq 1 30); do
-      ADMIN_JWT="$(curl -fsS -X POST "$KC_TOKEN_URL" \
-        -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "grant_type=password" \
-        -d "client_id=fbmcp-portal" \
-        -d "username=${KC_USER}" \
-        -d "password=${KC_PASS}" 2>/dev/null | jq -r '.access_token // empty' || true)"
-      [ -n "$ADMIN_JWT" ] && break
-      sleep 2
-    done
-    if [ -z "$ADMIN_JWT" ]; then
-      echo "error: could not obtain admin JWT from ${KC_TOKEN_URL}" >&2
-      exit 1
-    fi
-
-    # Create the agent (409 Conflict means it already exists from a previous run).
-    status="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${API_URL}/api/v1/agents" \
-      -H "Authorization: Bearer ${ADMIN_JWT}" \
-      -H "Content-Type: application/json" \
-      -d "{\"id\":\"${INSTANCE_ID}\",\"displayName\":\"Docker Agent (${INSTANCE_ID})\"}")"
-    if [ "$status" != "201" ] && [ "$status" != "409" ]; then
-      echo "error: POST /api/v1/agents returned HTTP $status" >&2
-      exit 1
-    fi
-
-    # Issue a credential for the agent.
-    FBMCP_API_TOKEN="$(curl -fsS -X POST "${API_URL}/api/v1/agents/${INSTANCE_ID}/credentials" \
-      -H "Authorization: Bearer ${ADMIN_JWT}" \
-      -H "Content-Type: application/json" \
-      -d "{\"name\":\"docker-bootstrap\"}" | jq -r '.token')"
-    if [ -z "$FBMCP_API_TOKEN" ] || [ "$FBMCP_API_TOKEN" = "null" ]; then
-      echo "error: failed to create agent credential" >&2
-      exit 1
-    fi
-
-    umask 077
-    printf '%s' "$FBMCP_API_TOKEN" > "$TOKEN_FILE"
-  fi
+  echo "The bundled agent is off: FBMCP_API_TOKEN is empty. To run it, create the agent '${INSTANCE_ID}' and a"
+  echo "token in the portal (Agents) and set FBMCP_API_TOKEN in .env."
+  exit 0
 fi
 export FBMCP_API_TOKEN
 

@@ -6,7 +6,11 @@
     "workDir": "/data/work",
     "allowedInputRoots": [
       "/data/input"
-    ]
+    ],
+    "allowedOutputRoots": [],
+    "allowedReportHosts": [],
+    "allowedEnv": [],
+    "allowedPlugins": []
   },
   "workflowsDir": "/data/workflows",
   "audit": {

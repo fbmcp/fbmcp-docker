@@ -1,0 +1,10 @@
+# Weekly pull requests that move the pinned base image digests (docker-compose.yml and every Dockerfile) to the
+# newest build of the same tag, so security fixes in the base images are not missed (docs/architecture.md).
+version: 2
+updates:
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directories: [/daph, /fbmcp-c, /fbmcp-w, /fbmcp-query, /fbmcp-admin, /fbmcp-assist]
+    schedule: { interval: weekly }

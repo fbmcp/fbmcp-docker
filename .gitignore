@@ -4,3 +4,5 @@
 input/*
 !input/.gitkeep
 .DS_Store
+# Licenses are issued per customer and never committed (licenses/README.md).
+licenses/*.lic

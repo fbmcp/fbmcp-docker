@@ -1,32 +1,86 @@
 # Copyright (c) 2026 Ioannis Brant-Ioannidis
 # SPDX-License-Identifier: MIT
 #
-# The optional reverse proxy: docker compose --profile proxy up -d (INSTALL.md, Running on a server).
+# The reverse proxy: docker compose --profile proxy up -d (INSTALL.md, Running on a server). This is the production
+# path: every service is published on 127.0.0.1 only, and only this proxy is reachable from the network.
 # Each public URL from .env is one site. For an https:// URL whose host name points at this server and is
 # reachable from the internet on ports 80 and 443, Caddy gets and renews a Let's Encrypt certificate itself.
 # To use your own certificate instead, add `tls /certs/cert.pem /certs/key.pem` to a site and mount the folder
 # with the files at /certs in docker-compose.yml.
 
-{$DAPH_URL} {
-	reverse_proxy daph:80
+# Headers for every site. HSTS makes browsers use https only, also for the next year.
+(security) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
 }
 
+# The API sites are never shown in a frame.
+(noframes) {
+	header {
+		Content-Security-Policy "frame-ancestors 'none'"
+		X-Frame-Options "DENY"
+	}
+}
+
+# daph sends its own Content-Security-Policy (daph/entrypoint.sh), with frame-ancestors 'none'.
+{$DAPH_URL} {
+	import security
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy daph:8080
+}
+
+# Keycloak sends its own frame headers per realm; keycloak-js needs its pages in a hidden frame of the portal.
+# The admin console and the master realm are not reachable through the proxy: manage Keycloak from the host
+# (http://127.0.0.1:KEYCLOAK_PORT). keycloak-sync talks to keycloak:8080 directly.
 {$KEYCLOAK_URL} {
+	import security
+	request_body {
+		max_size 1MB
+	}
+	@blocked path /admin /admin/* /realms/master /realms/master/*
+	respond @blocked 404
 	reverse_proxy keycloak:8080
 }
 
+# Agents send ingest segments here: fbmcp-c accepts request bodies up to 32 MB (Program.cs, MaxRequestBodySize).
 {$FBMCPC_URL} {
+	import security
+	import noframes
+	request_body {
+		max_size 33MB
+	}
 	reverse_proxy fbmcp-c:5080
 }
 
 {$FBMCP_QUERY_URL} {
+	import security
+	import noframes
+	request_body {
+		max_size 1MB
+	}
 	reverse_proxy fbmcp-query:5090
 }
 
 {$FBMCP_ADMIN_URL} {
+	import security
+	import noframes
+	request_body {
+		max_size 4MB
+	}
 	reverse_proxy fbmcp-admin:5110
 }
 
 {$FBMCP_ASSIST_URL} {
+	import security
+	import noframes
+	request_body {
+		max_size 1MB
+	}
 	reverse_proxy fbmcp-assist:5100
 }

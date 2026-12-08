@@ -6,9 +6,9 @@
 #   images  the six fbmcp images (fbmcp-c, daph, fbmcp-query, fbmcp-admin, fbmcp-assist, fbmcp-w) built on
 #           native linux/amd64 and linux/arm64 runners, saved together with postgres, keycloak and caddy
 #           for offline installs: fbmcp-docker-images-X.Y.Z-linux-{x64,arm64}.tar.gz.
-#   bundle  everything needed to run the release images: fbmcp-docker-X.Y.Z-compose.tar.gz (with
-#           demo licenses issued for this release, valid DEMO_LICENSE_DAYS days), and the
-#           configuration reference on its own: fbmcp-docker-X.Y.Z-configuration.md.
+#   bundle  everything needed to run the release images except the licenses, which the customer
+#           adds: fbmcp-docker-X.Y.Z-compose.tar.gz, and the configuration reference on its own:
+#           fbmcp-docker-X.Y.Z-configuration.md.
 #
 # No image trusts fbmcp-l's test keys; every build accepts only real licenses.
 #
@@ -105,6 +105,10 @@ jobs:
 
       - name: Build the images
         working-directory: fbmcp-docker
+        # daph signs its files at build time; the key reaches the build as a BuildKit secret.
+        env:
+          INTEGRITY_SIGNING_KEY: ${{ secrets.INTEGRITY_SIGNING_KEY }}
+          INTEGRITY_KEY_ID: ${{ secrets.INTEGRITY_KEY_ID }}
         run: docker compose build fbmcp-c daph fbmcp-query fbmcp-admin fbmcp-assist fbmcp-w
 
       - name: Pull the third-party images
@@ -129,72 +133,16 @@ jobs:
 
   bundle:
     runs-on: ubuntu-24.04
-    # The signing keys are secrets of the "release" environment, so only this job can read them.
-    environment: release
     env:
       VERSION: ${{ inputs.version }}
-      # How long the bundle's demo licenses are valid, from the day of the release.
-      DEMO_LICENSE_DAYS: 90
     steps:
       - uses: actions/checkout@v5
-      - name: Read the fbmcp-l tag
-        run: echo "FBMCP_L_REF=$(jq -r '.components["fbmcp-l"]' components.json)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v5
-        with:
-          repository: fbmcp/fbmcp-l
-          ref: ${{ env.FBMCP_L_REF }}
-          path: .fbmcp-l
-          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
-      - uses: actions/setup-dotnet@v5
-        with:
-          global-json-file: .fbmcp-l/global.json
-
-      # Fresh demo licenses (customer "Demo") for the six products, signed with each product's
-      # private key from the <PRODUCT>_SIGNING_KEY secret (the key file fbmcp-l keygen wrote). Each one
-      # is checked against the public keys of the fbmcp-l tag in components.json, so a key the release
-      # does not trust fails here. The private keys are deleted right after.
-      - name: Issue the demo licenses
-        env:
-          FBMCP_C_SIGNING_KEY: ${{ secrets.FBMCP_C_SIGNING_KEY }}
-          DAPH_SIGNING_KEY: ${{ secrets.DAPH_SIGNING_KEY }}
-          FBMCP_W_SIGNING_KEY: ${{ secrets.FBMCP_W_SIGNING_KEY }}
-          FBME_SIGNING_KEY: ${{ secrets.FBME_SIGNING_KEY }}
-          FBMP_SIGNING_KEY: ${{ secrets.FBMP_SIGNING_KEY }}
-          FBMDR_SIGNING_KEY: ${{ secrets.FBMDR_SIGNING_KEY }}
-        run: |
-          set -euo pipefail
-          l=.fbmcp-l
-          tool=(dotnet run --no-build -c Release --project "$l/tool/Fbmcp.LicenseTool" --)
-          dotnet build -c Release "$l/tool/Fbmcp.LicenseTool" -v quiet
-          expires="$(date -u -d "+$DEMO_LICENSE_DAYS days" +%F)"
-          mkdir -p out/demo-licenses
-          trap 'rm -f "$l"/*/keys/private/*.key.json' EXIT
-          for product in fbmcp-c daph fbmcp-w fbme fbmp fbmdr; do
-            var="$(echo "$product" | tr 'a-z-' 'A-Z_')_SIGNING_KEY"
-            key="${!var:-}"
-            if [ -z "$key" ]; then
-              echo "::error::The $var secret is not set (release environment)"
-              exit 1
-            fi
-            if [ "$(jq -r .product <<<"$key")" != "$product" ]; then
-              echo "::error::$var holds a key for '$(jq -r .product <<<"$key")', not '$product'"
-              exit 1
-            fi
-            kid="$(jq -r .kid <<<"$key")"
-            mkdir -p "$l/$product/keys/private"
-            (umask 077 && printf '%s' "$key" > "$l/$product/keys/private/$kid.key.json")
-            "${tool[@]}" issue "$product" --root "$l" --kid "$kid" --customer Demo \
-              --expires "$expires" --out "out/demo-licenses/$product.lic"
-            "${tool[@]}" verify "$product" "out/demo-licenses/$product.lic" --root "$l" | tee verify.txt
-            grep -q '^Usable:  True' verify.txt
-          done
-          echo "DEMO_LICENSE_EXPIRES=$expires" >> "$GITHUB_ENV"
 
       - name: Assemble
         run: |
           name="fbmcp-docker-$VERSION-compose"
           b="out/$name"
-          mkdir -p "$b/keycloak" "$b/proxy" "$b/brand" "$b/licenses" "$b/input" dist
+          mkdir -p "$b/keycloak" "$b/proxy" "$b/preflight" "$b/postgres" "$b/brand" "$b/licenses" "$b/input" dist
 
           # The compose file without the build sections: the bundle runs the release's images.
           # yq (mikefarah v4) is on the GitHub runners.
@@ -205,26 +153,18 @@ jobs:
 
           cp INSTALL.md "$b/README.md"
           cp CONFIGURATION.md components.json "$b/"
-          cp -R keycloak/fbmcp-realm.json keycloak/entrypoint.sh keycloak/init-db.sql keycloak/sync-realm.sh keycloak/theme "$b/keycloak/"
+          cp -R keycloak/fbmcp-realm.json keycloak/entrypoint.sh keycloak/sync-realm.sh keycloak/theme "$b/keycloak/"
           cp proxy/Caddyfile "$b/proxy/"
+          cp preflight/check.sh "$b/preflight/"
+          cp postgres/app-role.sql "$b/postgres/"
           cp brand/README.md "$b/brand/"
           touch "$b/input/.gitkeep"
-          cp out/demo-licenses/*.lic "$b/licenses/"
-          cat > "$b/licenses/README.md" <<EOF
-          # Licenses
+          # No licenses ship: the customer puts the licenses they were issued here.
+          cp licenses/README.md "$b/licenses/"
 
-          The \`.lic\` files here are demo licenses (customer "Demo"), issued with this release. They
-          expire on $DEMO_LICENSE_EXPIRES (then 14 days of grace).
-
-          For a real installation, replace them with the licenses you were issued, one file per
-          product: \`fbmcp-c.lic\`, \`daph.lic\`, \`fbmcp-w.lic\`, \`fbme.lic\`, \`fbmp.lic\` and
-          \`fbmdr.lic\`. The folder
-          is mounted read-only at \`/licenses\`. fbmcp-c's and daph's licenses can also be uploaded in
-          the portal (Settings > Licenses). The images accept only real licenses.
-          EOF
-
-          # No private key may end up in the bundle.
+          # No private key and no license may end up in the bundle.
           if grep -rq seedHex "$b"; then echo "::error::a private key is in the bundle"; exit 1; fi
+          if ls "$b"/licenses/*.lic >/dev/null 2>&1; then echo "::error::a license is in the bundle"; exit 1; fi
 
           # The bundle must be a valid compose project on its own.
           (cd "$b" && cp .env.example .env && docker compose config -q && rm .env)

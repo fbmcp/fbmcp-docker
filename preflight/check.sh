@@ -1,0 +1,44 @@
+#!/bin/sh
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+#
+# Run by the preflight service before anything else starts. The stack refuses to start while a secret still has its
+# published default or is too short, or a public URL is not https (the reverse proxy is the only way in: INSTALL.md,
+# Running on a server). Nothing is changed; the messages say what to set in .env.
+set -eu
+
+failed=0
+fail() { echo "preflight: $1" >&2; failed=1; }
+
+# name, value, default, minimum length
+secret() {
+  if [ "$2" = "$3" ] || printf '%s' "$2" | grep -q 'change-me'; then
+    fail "$1 still has its default value. Set a new random value in .env (openssl rand -hex 32)."
+  elif [ "${#2}" -lt "$4" ]; then
+    fail "$1 is shorter than $4 characters."
+  fi
+}
+secret POSTGRES_PASSWORD "${POSTGRES_PASSWORD:-}" fbmcpc 16
+secret KEYCLOAK_DB_PASSWORD "${KEYCLOAK_DB_PASSWORD:-}" keycloak 16
+secret KEYCLOAK_ADMIN_PASSWORD "${KEYCLOAK_ADMIN_PASSWORD:-}" admin 16
+secret FBMCP_MCP_CLIENT_SECRET "${FBMCP_MCP_CLIENT_SECRET:-}" fbmcp-mcp-dev-secret-change-me 32
+secret FBMCP_ADMIN_CLIENT_SECRET "${FBMCP_ADMIN_CLIENT_SECRET:-}" fbmcp-admin-dev-secret-change-me 32
+secret FBMCP_ASSIST_CLIENT_SECRET "${FBMCP_ASSIST_CLIENT_SECRET:-}" fbmcp-assist-dev-secret-change-me 32
+secret FBMCPC_DB_PASSWORD "${FBMCPC_DB_PASSWORD:-}" fbmcpc_app 16
+secret FBMCP_AUDIT_KEY "${FBMCP_AUDIT_KEY:-}" "" 32
+
+for pair in "DAPH_URL=${DAPH_URL:-}" "KEYCLOAK_URL=${KEYCLOAK_URL:-}" "FBMCPC_URL=${FBMCPC_URL:-}" \
+  "FBMCP_QUERY_URL=${FBMCP_QUERY_URL:-}" "FBMCP_ADMIN_URL=${FBMCP_ADMIN_URL:-}" "FBMCP_ASSIST_URL=${FBMCP_ASSIST_URL:-}"; do
+  case "${pair#*=}" in
+    https://*) ;;
+    *) fail "${pair%%=*} must be an https:// address served by the reverse proxy (--profile proxy)." ;;
+  esac
+done
+[ "${KEYCLOAK_PROXY_HEADERS:-}" = "xforwarded" ] ||
+  fail "KEYCLOAK_PROXY_HEADERS must be xforwarded behind the reverse proxy."
+
+if [ "$failed" -ne 0 ]; then
+  echo "preflight: the stack was not started." >&2
+  exit 1
+fi
+echo "preflight: OK"

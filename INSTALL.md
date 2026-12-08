@@ -15,7 +15,10 @@ and builds nothing: it runs the release's images.
 | `fbmcp-assist` | The backend of the portal's AI mode | http://localhost:5100 |
 | `fbmcp-w` | The agent that analyzes the archives in `input/` | none |
 | `keycloak` | Sign-in (Keycloak 26.4) | http://localhost:8080 |
-| `postgres` | The database (PostgreSQL 17) | `localhost:5432` |
+| `postgres`, `keycloak-postgres` | The databases of fbmcp-c and of Keycloak (PostgreSQL 17) | not published |
+
+Every port is published on 127.0.0.1 only. Users on other machines reach the stack only through the reverse proxy
+(section 6).
 
 ## 1. Requirements
 
@@ -38,67 +41,62 @@ docker load -i fbmcp-docker-images-X.Y.Z-linux-x64.tar.gz     # or ...-linux-arm
 cp .env.example .env
 ```
 
-Change at least these before a real installation:
+The `preflight` service refuses to start the stack until every secret below has a new value and every public URL is
+https (section 6).
 
 | Setting | Why |
 |---|---|
-| `POSTGRES_PASSWORD` | The database password. |
+| `POSTGRES_PASSWORD` | The password of PostgreSQL's superuser. Only the one-shot `fbmcpc-db` uses it. |
+| `FBMCPC_DB_PASSWORD` | The password of fbmcp-c's own database role (`FBMCPC_DB_USER`), which is not a superuser. |
 | `KEYCLOAK_ADMIN_PASSWORD` | The password of Keycloak's admin console. Set before the first start; after that, change it in the console and here together. |
-| `KEYCLOAK_DB_PASSWORD` | The password of Keycloak's database user. |
-| `KEYCLOAK_BOOTSTRAP_USER`, `KEYCLOAK_BOOTSTRAP_PASSWORD` | The portal admin (realm user) that fbmcp-w signs in as once, to register itself. Must match a user with the `admin` role after you change the demo users. |
+| `KEYCLOAK_DB_PASSWORD` | The password of Keycloak's own database. |
 | `FBMCP_AUDIT_KEY` | The key that signs the agent's audit trail (32 characters or more). |
-| `FBMCP_MCP_CLIENT_SECRET`, `FBMCP_ASSIST_CLIENT_SECRET`, `FBMCP_ADMIN_CLIENT_SECRET` | The secrets of the Keycloak clients `fbmcp-mcp`, `fbmcp-assist` and `fbmcp-admin`. Keycloak gets them from here on every start. |
+| `FBMCP_MCP_CLIENT_SECRET`, `FBMCP_ASSIST_CLIENT_SECRET`, `FBMCP_ADMIN_CLIENT_SECRET` | The secrets of the Keycloak clients `fbmcp-mcp`, `fbmcp-assist` and `fbmcp-admin` (32 characters or more). Keycloak gets them from here on every start. |
 
-Every other setting, for every component, is in [CONFIGURATION.md](CONFIGURATION.md).
+Make each one with `openssl rand -hex 32`. Every other setting, for every component, is in
+[CONFIGURATION.md](CONFIGURATION.md).
 
 ## 4. Licenses
 
-`licenses/` comes with demo licenses for all six products, valid for 90 days from the release (the
-date is in `licenses/README.md`). Replace them with the license files you were issued. Without valid
-licenses the services start, but fbmcp-c reports the license as missing or expired and the agent does
-not run.
+No license ships with the stack. Put the license files you were issued in `licenses/`, one per product
+(`fbmcp-c.lic`, `daph.lic`, `fbmcp-w.lic`, `fbme.lic`, `fbmp.lic`, `fbmdr.lic`; `licenses/README.md`). Without a
+usable fbmcp-c license, fbmcp-c is not ready and the services that wait for it do not start.
 
 ## 5. Start
 
 ```sh
-docker compose up -d
-docker compose ps        # every service "healthy" (fbmcp-w has no health check)
+docker compose --profile proxy up -d     # section 6 sets the URLs first
+docker compose ps                        # every service "healthy" (fbmcp-w has no health check)
 ```
 
-Sign in at http://localhost:4200. The realm in `keycloak/fbmcp-realm.json` holds demo users; for a real installation,
-remove them or change their passwords in Keycloak (http://localhost:8080, admin console). Keycloak keeps its data in
-PostgreSQL, so these changes stay.
+If the stack does not start, `docker compose logs preflight` says which setting to change.
+
+### The first users
+
+The realm has no users. Create them in Keycloak's admin console, which is reachable only from the server itself:
+open an SSH tunnel (`ssh -L 8080:127.0.0.1:8080 server`) and go to http://localhost:8080/admin. In the realm
+`fbmcp`, add each user and give them a role of the client `fbmcp-c`: `viewer`, `operator` or `admin`.
+
+At the first sign-in each new user sets up a one-time password (an authenticator app); Keycloak asks for it at every
+sign-in after that. Passwords need 12 characters or more. Five wrong passwords lock the account for a while.
+
+### The agent
+
+The bundled agent `fbmcp-w` needs a token; without one it stops at once. Sign in to the portal as an
+admin, create the agent under Agents with the id in `FBMCP_INSTANCE_ID`, create a token, and put it in
+`FBMCP_API_TOKEN` in `.env`. Usually agents run on the machines that hold the archives instead (fbmcp-w's own
+package, section 8).
 
 Put archives (`*.cab`, `*.zip`) in `input/`. The agent picks them up on its next cycle.
 
 ## 6. Running on a server
 
-The addresses above work only on the machine that runs Docker. For users on other machines, set the public URLs in
-`.env`: the address each service is reached at, without a trailing slash. Every setting is in
-[CONFIGURATION.md](CONFIGURATION.md#public-urls).
-
-### Without a reverse proxy
-
-The services keep their own ports, over plain HTTP. Use this only on a trusted network.
-
-```sh
-DAPH_URL=http://server.example.com:4200
-FBMCPC_URL=http://server.example.com:5080
-KEYCLOAK_URL=http://server.example.com:8080
-FBMCP_QUERY_URL=http://server.example.com:5090
-FBMCP_ADMIN_URL=http://server.example.com:5110
-FBMCP_ASSIST_URL=http://server.example.com:5100
-```
-
-To publish the ports on one address of the server only, set `BIND_ADDRESS`, for example `BIND_ADDRESS=10.0.0.5`.
-
-### With the bundled reverse proxy (HTTPS)
-
-The `proxy` profile adds Caddy, which serves every service over HTTPS on ports 80 and 443 and gets the certificates
-from Let's Encrypt.
+Production runs behind the bundled reverse proxy (Caddy, the `proxy` profile). It is the only part reachable from
+the network: it serves every service over HTTPS on ports 80 and 443, gets the certificates from Let's Encrypt, adds
+security headers, limits request sizes, and keeps Keycloak's admin console and master realm off the network.
 
 1. Create one DNS name per service, each pointing at the server.
-2. Open ports 80 and 443 in the firewall.
+2. Open ports 80 and 443 in the firewall, and no other port.
 3. In `.env`:
 
    ```sh
@@ -109,17 +107,16 @@ from Let's Encrypt.
    FBMCP_ADMIN_URL=https://admin-mcp.example.com
    FBMCP_ASSIST_URL=https://assist.example.com
    KEYCLOAK_PROXY_HEADERS=xforwarded
-   BIND_ADDRESS=127.0.0.1
    ```
 
 4. Start with the profile: `docker compose --profile proxy up -d`.
 
 ### With your own reverse proxy
 
-Set the URLs as in the HTTPS example, `KEYCLOAK_PROXY_HEADERS=xforwarded` and `BIND_ADDRESS=127.0.0.1` (or an address
-your proxy reaches), and start without the profile. Forward each host name to the service's port, and send the
-`X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers to Keycloak. `proxy/Caddyfile` shows which name
-goes to which service.
+Set the URLs and `KEYCLOAK_PROXY_HEADERS=xforwarded` as above, and start without the profile. If your proxy runs on
+another machine, set `BIND_ADDRESS` to the address it reaches, and allow only that machine in the firewall. Forward
+each host name to the service's port, and send the `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`
+headers to Keycloak. Copy the headers, size limits and blocked Keycloak paths from `proxy/Caddyfile`.
 
 ## 7. Upgrade
 
@@ -127,7 +124,11 @@ goes to which service.
 2. `docker compose pull` (or `docker load` the new image archive).
 3. `docker compose up -d`. fbmcp-c migrates the database on start.
 
-The data stays in the Docker volumes `pgdata` (also Keycloak's users and settings), `agent_data` and `assist_data`.
+The data stays in the Docker volumes `pgdata` (fbmcp-c), `kcdata` (Keycloak's users and settings), `agent_data` and
+`assist_data`.
+
+From a release before the security hardening of 2026-12, start again from empty volumes
+(`docker compose down -v`): Keycloak moved to its own database, and the services run as non-root users.
 
 ## 8. Other ways to install
 

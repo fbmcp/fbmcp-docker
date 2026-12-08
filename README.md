@@ -3,7 +3,7 @@
 Linux Docker orchestration for the full fbmcp stack:
 
 - **postgres**: PostgreSQL 17 (`postgres:17`)
-- **keycloak**: Keycloak 26.4 in production mode, its data in PostgreSQL, with an `fbmcp` realm imported on first start (`fbmcp-c`, `fbmcp-portal`, `fbmcp-mcp`, `fbmcp-mcp-client`, `fbmcp-admin`, `fbmcp-assist`, demo users)
+- **keycloak**: Keycloak 26.4 in production mode, its data in its own PostgreSQL, with an `fbmcp` realm imported on first start (`fbmcp-c`, `fbmcp-portal`, `fbmcp-mcp`, `fbmcp-mcp-client`, `fbmcp-admin`, `fbmcp-assist`); it holds no users until an admin creates them
 - **fbmcp-c**: ASP.NET Core 10 API
 - **daph**: Angular 22 portal served via nginx
 - **fbmcp-query**: the MCP server beside fbmcp-c ([fbmcp-ai/mcp/fbmcp-query](../fbmcp-ai/mcp/fbmcp-query))
@@ -45,10 +45,12 @@ All repositories checked out side by side under the same parent directory:
 
 ```sh
 cd fbmcp-docker
-docker compose up --build
+cp .env.example .env        # then set every secret and the https URLs
+docker compose --profile proxy up -d --build
 ```
 
-Optional: copy `.env.example` to `.env` to customize ports or credentials.
+The stack starts only with new secrets and https URLs, behind the reverse proxy. [INSTALL.md](INSTALL.md) walks
+through it, including the first users and the agent's token.
 
 ## Endpoints
 
@@ -59,11 +61,11 @@ Optional: copy `.env.example` to `.env` to customize ports or credentials.
 | MCP (`fbmcp-query`) | http://localhost:5090/mcp | Sign in with client `fbmcp-mcp-client` |
 | MCP (`fbmcp-admin`) | http://localhost:5110/mcp | Configures the portal. Sign in with client `fbmcp-mcp-client` |
 | AI mode (`fbmcp-assist`) | http://localhost:5100 | Called by daph; needs a model (below) |
-| Keycloak | http://localhost:8080 | Admin console: `admin` / `admin` |
-| PostgreSQL | `localhost:5432` | `fbmcpc` / `fbmcpc`, db `fbmcpc` |
+| Keycloak | http://localhost:8080 | Admin console: `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` |
+| PostgreSQL | not published | Reached only by fbmcp-c, on an internal network |
 
-These are the defaults. On a server, set the public URLs (`DAPH_URL`, `KEYCLOAK_URL`, …) in `.env`; for HTTPS, start
-with `--profile proxy`, which adds a Caddy reverse proxy. See [INSTALL.md](INSTALL.md#6-running-on-a-server).
+Every port is published on 127.0.0.1 only; users reach the stack through the reverse proxy (`--profile proxy`,
+HTTPS) at the `*_URL` addresses. See [INSTALL.md](INSTALL.md#6-running-on-a-server).
 
 ## AI mode
 
@@ -130,17 +132,15 @@ How it works:
 
 ## Licenses
 
-`./licenses` is mounted read-only at `/licenses` in fbmcp-c, fbmcp-w and daph. It holds real demo licenses for all six products (customer "Demo"), which expire on 2027-03-31. Each release bundle gets its own demo licenses instead, issued by the release and valid for 90 days. Every image accepts only real licenses; no build trusts fbmcp-l's test keys. For a real installation, replace the files with the licenses you were issued. See [licenses/README.md](licenses/README.md).
+`./licenses` is mounted read-only at `/licenses` in fbmcp-c, fbmcp-w and daph. No license ships with fbmcp-docker: put the licenses you were issued there, one file per product. Every image accepts only real licenses. See [licenses/README.md](licenses/README.md).
 
 Without a usable fbmcp-c license, `/health/ready` answers 503 and the other services wait for it.
 
-## Demo users (realm `fbmcp`)
+## Users
 
-| Username | Password | Roles |
-|---|---|---|
-| `admin` | `admin` | `admin`, `operator`, `viewer` |
-| `operator` | `operator` | `operator`, `viewer` |
-| `viewer` | `viewer` | `viewer` |
+The realm has no users. An admin creates them in Keycloak's admin console, which is reachable only from the server
+itself ([INSTALL.md](INSTALL.md#the-first-users)). Each user gets a role of the client `fbmcp-c`: `viewer`, `operator`
+or `admin`, and sets up a one-time password at the first sign-in.
 
 ## Input archives
 
