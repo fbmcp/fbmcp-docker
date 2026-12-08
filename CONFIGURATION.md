@@ -58,8 +58,41 @@ services as the setting named in **Sets**. After a change: `docker compose up -d
 | `FBMCP_QUERY_PORT` | int | `5090` | 1-65535 | fbmcp-query's port on the host. |
 | `FBMCP_ASSIST_PORT` | int | `5100` | 1-65535 | fbmcp-assist's port on the host. |
 | `FBMCP_ADMIN_PORT` | int | `5110` | 1-65535 | fbmcp-admin's port on the host. |
-| `KEYCLOAK_PORT` | int | `8080` | 1-65535 | Keycloak's port on the host. Also part of every service's Keycloak address. |
+| `KEYCLOAK_PORT` | int | `8080` | 1-65535 | Keycloak's port on the host. Also part of the default `KEYCLOAK_URL`. |
 | `POSTGRES_PORT` | int | `5432` | 1-65535 | PostgreSQL's port on the host. |
+| `BIND_ADDRESS` | IP address | empty | a host address (`127.0.0.1`, `10.0.0.5`) | Publish the ports above only on this address. Empty: every address of the host. Use `127.0.0.1` behind a reverse proxy, so only the proxy is reachable from outside. |
+
+### Public URLs
+
+The addresses that browsers and MCP clients use. Without them, everything works only on the machine that runs Docker
+(`http://localhost`). Write each one without a trailing slash. The services still talk to each other over the compose
+network; these settings change only what is handed to browsers and clients.
+
+| Setting | Type | Default | Values | Meaning | Sets |
+|---|---|---|---|---|---|
+| `DAPH_URL` | URL | `http://localhost:<DAPH_PORT>` | `http(s)://host[:port]` | The portal. Allowed as a CORS origin and a sign-in redirect. | fbmcp-c and fbmcp-assist `Cors:Origins:0`, fbmcp-query `Mcp:PortalUrl`, the `fbmcp-portal` client's redirect URIs and web origins in the realm |
+| `FBMCPC_URL` | URL | `http://localhost:<FBMCPC_PORT>` | same | fbmcp-c, as the portal calls it. | daph `apiUrl` |
+| `KEYCLOAK_URL` | URL | `http://localhost:<KEYCLOAK_PORT>` | same | Keycloak. The issuer of every token is `<KEYCLOAK_URL>/realms/fbmcp`, and every service checks it. | Keycloak `KC_HOSTNAME`, every `Keycloak:Authority`, daph `auth.authority` |
+| `FBMCP_QUERY_URL` | URL | `http://localhost:<FBMCP_QUERY_PORT>` | same | fbmcp-query, as MCP clients reach it (`/mcp` is added). | fbmcp-query `Mcp:PublicUrl` |
+| `FBMCP_ADMIN_URL` | URL | `http://localhost:<FBMCP_ADMIN_PORT>` | same | fbmcp-admin, as MCP clients reach it (`/mcp` is added). | fbmcp-admin `Mcp:PublicUrl` |
+| `FBMCP_ASSIST_URL` | URL | `http://localhost:<FBMCP_ASSIST_PORT>` | same | fbmcp-assist, as the portal calls it. | daph `assistUrl` |
+
+A change to `DAPH_URL` reaches Keycloak through `keycloak-sync` on the next `docker compose up -d` (see Keycloak below).
+
+### Reverse proxy (profile `proxy`)
+
+`docker compose --profile proxy up -d` also starts Caddy (`proxy`), which serves each public URL above over HTTPS on
+ports 80 and 443 and forwards it to its service. Its configuration is `proxy/Caddyfile`.
+
+| Setting | Type | Default | Values | Meaning |
+|---|---|---|---|---|
+| `KEYCLOAK_PROXY_HEADERS` | enum | empty | empty, `xforwarded`, `forwarded` | Keycloak's `proxy-headers`: trust the proxy's headers for the browser's address and `https`. Set `xforwarded` with this profile or another proxy that sends `X-Forwarded-*`. Empty: not set. |
+
+With this profile:
+
+- Give every public URL its own `https://` host name (for example `portal.example.com`, `auth.example.com`). Two URLs on the same host name are one site to Caddy, and it refuses to start.
+- Point each host name's DNS at the server and open ports 80 and 443. Caddy then gets and renews Let's Encrypt certificates by itself and keeps them in the volume `caddy_data`. For your own certificates, see the comment in `proxy/Caddyfile`.
+- Set `BIND_ADDRESS=127.0.0.1`, so the services' own ports are not reachable from outside.
 
 ### PostgreSQL
 
@@ -80,11 +113,26 @@ services as the setting named in **Sets**. After a change: `docker compose up -d
 
 | Setting | Type | Default | Values | Meaning |
 |---|---|---|---|---|
-| `KEYCLOAK_ADMIN` | string | `admin` | - | Admin console user (created on first start). |
-| `KEYCLOAK_ADMIN_PASSWORD` | string, **secret** | `admin` | - | Admin console password. |
-| `FBMCP_MCP_CLIENT_SECRET` | string, **secret** | `fbmcp-mcp-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-mcp` (fbmcp-query). Must equal the secret in `keycloak/fbmcp-realm.json`. |
-| `FBMCP_ASSIST_CLIENT_SECRET` | string, **secret** | `fbmcp-assist-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-assist`. Must equal the secret in `keycloak/fbmcp-realm.json`. |
-| `FBMCP_ADMIN_CLIENT_SECRET` | string, **secret** | `fbmcp-admin-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-admin`. Must equal the secret in `keycloak/fbmcp-realm.json`. |
+| `KEYCLOAK_ADMIN` | string | `admin` | - | Admin console user. Created on the first start only. |
+| `KEYCLOAK_ADMIN_PASSWORD` | string, **secret** | `admin` | - | Its password on the first start. After that, change it in the admin console and here together: `keycloak-sync` signs in with it. |
+| `KEYCLOAK_DB_USER` | string | `keycloak` | - | Keycloak's PostgreSQL user, owner of the database `keycloak`. Created by `keycloak-db`. |
+| `KEYCLOAK_DB_PASSWORD` | string, **secret** | `keycloak` | - | That user's password. Set again by `keycloak-db` on every start, so changing it here is enough. |
+| `FBMCP_MCP_CLIENT_SECRET` | string, **secret** | `fbmcp-mcp-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-mcp` (fbmcp-query). Set in Keycloak by `keycloak-sync`. |
+| `FBMCP_ASSIST_CLIENT_SECRET` | string, **secret** | `fbmcp-assist-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-assist`. Set in Keycloak by `keycloak-sync`. |
+| `FBMCP_ADMIN_CLIENT_SECRET` | string, **secret** | `fbmcp-admin-dev-secret-change-me` | - | Secret of the Keycloak client `fbmcp-admin`. Set in Keycloak by `keycloak-sync`. |
+
+Keycloak runs in production mode (`start`) and keeps its data in the database `keycloak` on the stack's PostgreSQL, so
+users, passwords and other changes made in its admin console survive restarts and upgrades. Two one-shot services run
+on every `docker compose up`:
+
+- `keycloak-db` creates the database and its user if they are missing (`keycloak/init-db.sql`), then Keycloak starts.
+- `keycloak-sync` runs once Keycloak is healthy (`keycloak/sync-realm.sh`). Keycloak imports `keycloak/fbmcp-realm.json`
+  only when the realm does not exist yet, so this applies the settings that come from `.env` to the existing realm: the
+  `fbmcp-portal` redirect URIs and web origins (`DAPH_URL`) and the three client secrets. It changes nothing else.
+  Nothing waits for it; if it fails, `docker compose logs keycloak-sync` says why (usually a changed admin password).
+
+Other changes to `keycloak/fbmcp-realm.json` apply only to a new installation. On an existing one, make them in the
+admin console.
 
 ### fbmcp-c
 

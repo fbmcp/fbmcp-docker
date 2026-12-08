@@ -103,4 +103,7 @@ loginTitle=Sign in to ${title//\'/\'\'}
 loginTitleHtml=${html//\'/\'\'}
 PROPS
 
+# docker-compose.yml always passes KC_PROXY_HEADERS; Keycloak refuses an empty value, so empty means not set.
+if [ -z "${KC_PROXY_HEADERS:-}" ]; then unset KC_PROXY_HEADERS; fi
+
 exec /opt/keycloak/bin/kc.sh "$@"

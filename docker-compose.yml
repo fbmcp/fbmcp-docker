@@ -15,6 +15,10 @@ x-brand: &brand
 
 # Built here from the sibling repositories (docker compose up --build), or pulled ready-made from the registry
 # in a release bundle (FBMCP_VERSION). Every setting: CONFIGURATION.md.
+#
+# The *_URL settings are the addresses browsers and MCP clients use (default: http://localhost:<port>). Set them
+# for a server, and with the proxy profile (docker compose --profile proxy up -d) set them to https addresses.
+# BIND_ADDRESS limits the published ports to one host address, for example 127.0.0.1 behind a proxy.
 services:
   postgres:
     image: postgres:17
@@ -50,7 +54,7 @@ services:
       # PostgreSQL 17's builtin C.UTF-8 locale: identifiers compare as bytes, not through strcoll.
       POSTGRES_INITDB_ARGS: "--locale-provider=builtin --builtin-locale=C.UTF-8"
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${BIND_ADDRESS:+${BIND_ADDRESS}:}${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -59,32 +63,96 @@ services:
       timeout: 5s
       retries: 20
 
+  # Creates Keycloak's database and user on the stack's PostgreSQL (keycloak/init-db.sql), then exits. It runs before
+  # every Keycloak start and changes nothing that is already there, except the user's password (KEYCLOAK_DB_PASSWORD).
+  keycloak-db:
+    image: postgres:17
+    entrypoint: ["psql"]
+    command:
+      - --host=postgres
+      - --username=${POSTGRES_USER:-fbmcpc}
+      - --dbname=${POSTGRES_DB:-fbmcpc}
+      - --set=ON_ERROR_STOP=1
+      - --set=kc_user=${KEYCLOAK_DB_USER:-keycloak}
+      - --set=kc_password=${KEYCLOAK_DB_PASSWORD:-keycloak}
+      - --file=/init-db.sql
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-fbmcpc}
+    volumes:
+      - ./keycloak/init-db.sql:/init-db.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   keycloak:
     # 26.2+ has standard token exchange (RFC 8693), which fbmcp-query uses to call fbmcp-c as the signed-in user.
     image: quay.io/keycloak/keycloak:26.4
     # Installs daph's sign-in theme with the BRAND_* settings, then runs kc.sh with the command below.
     entrypoint: ["/opt/keycloak/daph-entrypoint.sh"]
-    command: ["start-dev", "--import-realm"]
+    # Production mode, with its data in PostgreSQL (database keycloak). The realm is imported from fbmcp-realm.json
+    # only when it does not exist yet; keycloak-sync applies the settings from .env after that.
+    command: ["start", "--import-realm"]
     environment:
       <<: *brand
+      # Creates Keycloak's admin user on the first start only. Later, change the password in the admin console.
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8080}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:-keycloak}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+      # One Keycloak on one host: no cluster.
+      KC_CACHE: local
+      # Plain HTTP inside the compose network and on localhost; HTTPS comes from the proxy in front.
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HEALTH_ENABLED: "true"
+      # xforwarded behind the proxy profile, so Keycloak sees the browser's address and https. Empty: not set.
+      KC_PROXY_HEADERS: ${KEYCLOAK_PROXY_HEADERS:-}
+      # For the placeholders in fbmcp-realm.json, read on the first import.
+      DAPH_URL: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
+      FBMCP_MCP_CLIENT_SECRET: ${FBMCP_MCP_CLIENT_SECRET:-fbmcp-mcp-dev-secret-change-me}
+      FBMCP_ADMIN_CLIENT_SECRET: ${FBMCP_ADMIN_CLIENT_SECRET:-fbmcp-admin-dev-secret-change-me}
+      FBMCP_ASSIST_CLIENT_SECRET: ${FBMCP_ASSIST_CLIENT_SECRET:-fbmcp-assist-dev-secret-change-me}
     ports:
-      - "${KEYCLOAK_PORT:-8080}:8080"
+      - "${BIND_ADDRESS:+${BIND_ADDRESS}:}${KEYCLOAK_PORT:-8080}:8080"
     volumes:
       - ./keycloak/fbmcp-realm.json:/opt/keycloak/data/import/fbmcp-realm.json:ro
       - ./keycloak/theme/daph:/opt/keycloak/daph-theme:ro
       - ./keycloak/entrypoint.sh:/opt/keycloak/daph-entrypoint.sh:ro
       - ./brand:/brand:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-db:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
       interval: 5s
       timeout: 5s
       retries: 30
-      start_period: 15s
+      # start rebuilds Keycloak for PostgreSQL on every start, which takes longer than start-dev.
+      start_period: 60s
+
+  # Applies the realm settings from .env (DAPH_URL, the FBMCP_*_CLIENT_SECRET values) to the running Keycloak with
+  # kcadm, then exits (keycloak/sync-realm.sh). Nothing waits for it: if it fails, the stack still starts and
+  # `docker compose logs keycloak-sync` says why.
+  keycloak-sync:
+    image: quay.io/keycloak/keycloak:26.4
+    entrypoint: ["/bin/bash", "/opt/keycloak/sync-realm.sh"]
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      DAPH_URL: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
+      FBMCP_MCP_CLIENT_SECRET: ${FBMCP_MCP_CLIENT_SECRET:-fbmcp-mcp-dev-secret-change-me}
+      FBMCP_ADMIN_CLIENT_SECRET: ${FBMCP_ADMIN_CLIENT_SECRET:-fbmcp-admin-dev-secret-change-me}
+      FBMCP_ASSIST_CLIENT_SECRET: ${FBMCP_ASSIST_CLIENT_SECRET:-fbmcp-assist-dev-secret-change-me}
+    volumes:
+      - ./keycloak/sync-realm.sh:/opt/keycloak/sync-realm.sh:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
 
   fbmcp-c:
     image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-c:${FBMCP_VERSION:-dev}
@@ -99,12 +167,12 @@ services:
       ASPNETCORE_URLS: http://+:5080
       ConnectionStrings__Database: Host=postgres;Port=5432;Database=${POSTGRES_DB:-fbmcpc};Username=${POSTGRES_USER:-fbmcpc};Password=${POSTGRES_PASSWORD:-fbmcpc};WriteBufferSize=262144
       Database__MigrateOnStartup: "true"
-      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8080}/realms/fbmcp
+      Keycloak__Authority: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
       Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
       Keycloak__Audience: fbmcp-c
       Keycloak__ClientId: fbmcp-c
       Keycloak__RequireHttpsMetadata: "false"
-      Cors__Origins__0: http://localhost:${DAPH_PORT:-4200}
+      Cors__Origins__0: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
       Cors__Origins__1: http://127.0.0.1:${DAPH_PORT:-4200}
       Ingest__Writers: ${FBMCPC_INGEST_WRITERS:-4}
       License__Dir: /licenses
@@ -115,7 +183,7 @@ services:
       - ./licenses:/licenses:ro
     cpus: ${FBMCPC_CPUS:-1.0}
     ports:
-      - "${FBMCPC_PORT:-5080}:5080"
+      - "${BIND_ADDRESS:+${BIND_ADDRESS}:}${FBMCPC_PORT:-5080}:5080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -135,14 +203,14 @@ services:
       additional_contexts:
         docker_cfg: ./daph
     environment:
-      API_URL: http://localhost:${FBMCPC_PORT:-5080}
-      KEYCLOAK_AUTHORITY: http://localhost:${KEYCLOAK_PORT:-8080}/realms/fbmcp
+      API_URL: ${FBMCPC_URL:-http://localhost:${FBMCPC_PORT:-5080}}
+      KEYCLOAK_AUTHORITY: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
       KEYCLOAK_CLIENT_ID: fbmcp-portal
-      ASSIST_URL: http://localhost:${FBMCP_ASSIST_PORT:-5100}
+      ASSIST_URL: ${FBMCP_ASSIST_URL:-http://localhost:${FBMCP_ASSIST_PORT:-5100}}
       MOCK_MODE: "false"
       <<: *brand
     ports:
-      - "${DAPH_PORT:-4200}:80"
+      - "${BIND_ADDRESS:+${BIND_ADDRESS}:}${DAPH_PORT:-4200}:80"
     volumes:
       # nginx serves /licenses/daph.lic as /daph.lic; the portal checks it in the browser.
       - ./licenses:/licenses:ro
@@ -166,18 +234,18 @@ services:
     environment:
       Urls: http://+:5090
       FbmcpC__BaseUrl: http://fbmcp-c:5080
-      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8080}/realms/fbmcp
+      Keycloak__Authority: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
       Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
       Keycloak__TokenEndpoint: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
       Keycloak__RequireHttpsMetadata: "false"
       Keycloak__ClientId: fbmcp-mcp
       Keycloak__ClientSecret: ${FBMCP_MCP_CLIENT_SECRET:-fbmcp-mcp-dev-secret-change-me}
       Keycloak__TargetAudience: fbmcp-c
-      Mcp__PublicUrl: http://localhost:${FBMCP_QUERY_PORT:-5090}/mcp
-      Mcp__PortalUrl: http://localhost:${DAPH_PORT:-4200}
+      Mcp__PublicUrl: ${FBMCP_QUERY_URL:-http://localhost:${FBMCP_QUERY_PORT:-5090}}/mcp
+      Mcp__PortalUrl: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
     cpus: ${FBMCP_QUERY_CPUS:-0.5}
     ports:
-      - "${FBMCP_QUERY_PORT:-5090}:5090"
+      - "${BIND_ADDRESS:+${BIND_ADDRESS}:}${FBMCP_QUERY_PORT:-5090}:5090"
     depends_on:
       fbmcp-c:
         condition: service_healthy
@@ -199,16 +267,16 @@ services:
       Urls: http://+:5110
       FbmcpC__BaseUrl: http://fbmcp-c:5080
       Assist__BaseUrl: http://fbmcp-assist:5100
-      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8080}/realms/fbmcp
+      Keycloak__Authority: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
       Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
       Keycloak__TokenEndpoint: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
       Keycloak__RequireHttpsMetadata: "false"
       Keycloak__ClientId: fbmcp-admin
       Keycloak__ClientSecret: ${FBMCP_ADMIN_CLIENT_SECRET:-fbmcp-admin-dev-secret-change-me}
-      Mcp__PublicUrl: http://localhost:${FBMCP_ADMIN_PORT:-5110}/mcp
+      Mcp__PublicUrl: ${FBMCP_ADMIN_URL:-http://localhost:${FBMCP_ADMIN_PORT:-5110}}/mcp
     cpus: ${FBMCP_ADMIN_CPUS:-0.25}
     ports:
-      - "${FBMCP_ADMIN_PORT:-5110}:5110"
+      - "${BIND_ADDRESS:+${BIND_ADDRESS}:}${FBMCP_ADMIN_PORT:-5110}:5110"
     depends_on:
       fbmcp-c:
         condition: service_healthy
@@ -230,7 +298,7 @@ services:
       Urls: http://+:5100
       FbmcpC__BaseUrl: http://fbmcp-c:5080
       Query__McpUrl: http://fbmcp-query:5090/mcp
-      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8080}/realms/fbmcp
+      Keycloak__Authority: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
       Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
       Keycloak__TokenEndpoint: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
       Keycloak__RequireHttpsMetadata: "false"
@@ -245,7 +313,7 @@ services:
       # Answers are at most a few sentences; the cap stops a small model that starts repeating itself.
       Llm__MaxOutputTokens: ${LLM_MAX_OUTPUT_TOKENS:-1024}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      Cors__Origins__0: http://localhost:${DAPH_PORT:-4200}
+      Cors__Origins__0: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
     # Model settings an admin changes in daph (Settings > AI model), and whether AI mode was switched off there.
     # They win over the Llm__* settings above.
     volumes:
@@ -254,7 +322,7 @@ services:
       - "host.docker.internal:host-gateway"
     cpus: ${FBMCP_ASSIST_CPUS:-0.5}
     ports:
-      - "${FBMCP_ASSIST_PORT:-5100}:5100"
+      - "${BIND_ADDRESS:+${BIND_ADDRESS}:}${FBMCP_ASSIST_PORT:-5100}:5100"
     depends_on:
       fbmcp-query:
         condition: service_healthy
@@ -299,7 +367,37 @@ services:
         condition: service_healthy
     stop_grace_period: 60s
 
+  # Optional reverse proxy, started only with --profile proxy. It serves every *_URL over HTTPS on ports 80 and 443
+  # and forwards to the services on the compose network. Certificates are kept in the caddy_data volume.
+  proxy:
+    image: caddy:2.10
+    profiles: ["proxy"]
+    environment:
+      DAPH_URL: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
+      FBMCPC_URL: ${FBMCPC_URL:-http://localhost:${FBMCPC_PORT:-5080}}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}
+      FBMCP_QUERY_URL: ${FBMCP_QUERY_URL:-http://localhost:${FBMCP_QUERY_PORT:-5090}}
+      FBMCP_ADMIN_URL: ${FBMCP_ADMIN_URL:-http://localhost:${FBMCP_ADMIN_PORT:-5110}}
+      FBMCP_ASSIST_URL: ${FBMCP_ASSIST_URL:-http://localhost:${FBMCP_ASSIST_PORT:-5100}}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - daph
+      - keycloak
+      - fbmcp-c
+      - fbmcp-query
+      - fbmcp-admin
+      - fbmcp-assist
+
 volumes:
   pgdata:
   agent_data:
   assist_data:
+  caddy_data:
+  caddy_config:

@@ -43,10 +43,11 @@ Change at least these before a real installation:
 | Setting | Why |
 |---|---|
 | `POSTGRES_PASSWORD` | The database password. |
-| `KEYCLOAK_ADMIN_PASSWORD` | The password of Keycloak's admin console. |
+| `KEYCLOAK_ADMIN_PASSWORD` | The password of Keycloak's admin console. Set before the first start; after that, change it in the console and here together. |
+| `KEYCLOAK_DB_PASSWORD` | The password of Keycloak's database user. |
 | `KEYCLOAK_BOOTSTRAP_USER`, `KEYCLOAK_BOOTSTRAP_PASSWORD` | The portal admin (realm user) that fbmcp-w signs in as once, to register itself. Must match a user with the `admin` role after you change the demo users. |
 | `FBMCP_AUDIT_KEY` | The key that signs the agent's audit trail (32 characters or more). |
-| `FBMCP_MCP_CLIENT_SECRET`, `FBMCP_ASSIST_CLIENT_SECRET` | Must match the secrets of the clients `fbmcp-mcp` and `fbmcp-assist` in `keycloak/fbmcp-realm.json`. Change both places. |
+| `FBMCP_MCP_CLIENT_SECRET`, `FBMCP_ASSIST_CLIENT_SECRET`, `FBMCP_ADMIN_CLIENT_SECRET` | The secrets of the Keycloak clients `fbmcp-mcp`, `fbmcp-assist` and `fbmcp-admin`. Keycloak gets them from here on every start. |
 
 Every other setting, for every component, is in [CONFIGURATION.md](CONFIGURATION.md).
 
@@ -64,20 +65,71 @@ docker compose up -d
 docker compose ps        # every service "healthy" (fbmcp-w has no health check)
 ```
 
-Sign in at http://localhost:4200. The realm in `keycloak/fbmcp-realm.json` holds demo users; remove them
-or change their passwords in Keycloak (http://localhost:8080, admin console) for a real installation.
+Sign in at http://localhost:4200. The realm in `keycloak/fbmcp-realm.json` holds demo users; for a real installation,
+remove them or change their passwords in Keycloak (http://localhost:8080, admin console). Keycloak keeps its data in
+PostgreSQL, so these changes stay.
 
 Put archives (`*.cab`, `*.zip`) in `input/`. The agent picks them up on its next cycle.
 
-## 6. Upgrade
+## 6. Running on a server
+
+The addresses above work only on the machine that runs Docker. For users on other machines, set the public URLs in
+`.env`: the address each service is reached at, without a trailing slash. Every setting is in
+[CONFIGURATION.md](CONFIGURATION.md#public-urls).
+
+### Without a reverse proxy
+
+The services keep their own ports, over plain HTTP. Use this only on a trusted network.
+
+```sh
+DAPH_URL=http://server.example.com:4200
+FBMCPC_URL=http://server.example.com:5080
+KEYCLOAK_URL=http://server.example.com:8080
+FBMCP_QUERY_URL=http://server.example.com:5090
+FBMCP_ADMIN_URL=http://server.example.com:5110
+FBMCP_ASSIST_URL=http://server.example.com:5100
+```
+
+To publish the ports on one address of the server only, set `BIND_ADDRESS`, for example `BIND_ADDRESS=10.0.0.5`.
+
+### With the bundled reverse proxy (HTTPS)
+
+The `proxy` profile adds Caddy, which serves every service over HTTPS on ports 80 and 443 and gets the certificates
+from Let's Encrypt.
+
+1. Create one DNS name per service, each pointing at the server.
+2. Open ports 80 and 443 in the firewall.
+3. In `.env`:
+
+   ```sh
+   DAPH_URL=https://portal.example.com
+   FBMCPC_URL=https://api.example.com
+   KEYCLOAK_URL=https://auth.example.com
+   FBMCP_QUERY_URL=https://mcp.example.com
+   FBMCP_ADMIN_URL=https://admin-mcp.example.com
+   FBMCP_ASSIST_URL=https://assist.example.com
+   KEYCLOAK_PROXY_HEADERS=xforwarded
+   BIND_ADDRESS=127.0.0.1
+   ```
+
+4. Start with the profile: `docker compose --profile proxy up -d`.
+
+### With your own reverse proxy
+
+Set the URLs as in the HTTPS example, `KEYCLOAK_PROXY_HEADERS=xforwarded` and `BIND_ADDRESS=127.0.0.1` (or an address
+your proxy reaches), and start without the profile. Forward each host name to the service's port, and send the
+`X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers to Keycloak. `proxy/Caddyfile` shows which name
+goes to which service.
+
+## 7. Upgrade
 
 1. Unpack the new bundle next to the old one and copy your `.env`, `licenses/`, `brand/` and `input/` across.
 2. `docker compose pull` (or `docker load` the new image archive).
 3. `docker compose up -d`. fbmcp-c migrates the database on start.
 
-The data stays in the Docker volumes `pgdata`, `agent_data` and `assist_data`.
+The data stays in the Docker volumes `pgdata` (also Keycloak's users and settings), `agent_data` and `assist_data`.
 
-## 7. Other ways to install
+## 8. Other ways to install
 
 The same release holds every component on its own, for installs without Docker (for example fbmcp-c as a
 Windows service, or fbmcp-w on a Windows or Linux machine): `<component>-X.Y.Z-<platform>.tar.gz` or `.zip`.

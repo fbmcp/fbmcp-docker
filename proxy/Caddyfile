@@ -1,0 +1,32 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+#
+# The optional reverse proxy: docker compose --profile proxy up -d (INSTALL.md, Running on a server).
+# Each public URL from .env is one site. For an https:// URL whose host name points at this server and is
+# reachable from the internet on ports 80 and 443, Caddy gets and renews a Let's Encrypt certificate itself.
+# To use your own certificate instead, add `tls /certs/cert.pem /certs/key.pem` to a site and mount the folder
+# with the files at /certs in docker-compose.yml.
+
+{$DAPH_URL} {
+	reverse_proxy daph:80
+}
+
+{$KEYCLOAK_URL} {
+	reverse_proxy keycloak:8080
+}
+
+{$FBMCPC_URL} {
+	reverse_proxy fbmcp-c:5080
+}
+
+{$FBMCP_QUERY_URL} {
+	reverse_proxy fbmcp-query:5090
+}
+
+{$FBMCP_ADMIN_URL} {
+	reverse_proxy fbmcp-admin:5110
+}
+
+{$FBMCP_ASSIST_URL} {
+	reverse_proxy fbmcp-assist:5100
+}

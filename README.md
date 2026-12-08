@@ -3,7 +3,7 @@
 Linux Docker orchestration for the full fbmcp stack:
 
 - **postgres**: PostgreSQL 17 (`postgres:17`)
-- **keycloak**: Keycloak 26.4 with an auto-imported `fbmcp` realm (`fbmcp-c`, `fbmcp-portal`, `fbmcp-mcp`, `fbmcp-mcp-client`, `fbmcp-admin`, `fbmcp-assist`, demo users)
+- **keycloak**: Keycloak 26.4 in production mode, its data in PostgreSQL, with an `fbmcp` realm imported on first start (`fbmcp-c`, `fbmcp-portal`, `fbmcp-mcp`, `fbmcp-mcp-client`, `fbmcp-admin`, `fbmcp-assist`, demo users)
 - **fbmcp-c**: ASP.NET Core 10 API
 - **daph**: Angular 22 portal served via nginx
 - **fbmcp-query**: the MCP server beside fbmcp-c ([fbmcp-ai/mcp/fbmcp-query](../fbmcp-ai/mcp/fbmcp-query))
@@ -61,6 +61,9 @@ Optional: copy `.env.example` to `.env` to customize ports or credentials.
 | AI mode (`fbmcp-assist`) | http://localhost:5100 | Called by daph; needs a model (below) |
 | Keycloak | http://localhost:8080 | Admin console: `admin` / `admin` |
 | PostgreSQL | `localhost:5432` | `fbmcpc` / `fbmcpc`, db `fbmcpc` |
+
+These are the defaults. On a server, set the public URLs (`DAPH_URL`, `KEYCLOAK_URL`, …) in `.env`; for HTTPS, start
+with `--profile proxy`, which adds a Caddy reverse proxy. See [INSTALL.md](INSTALL.md#6-running-on-a-server).
 
 ## AI mode
 

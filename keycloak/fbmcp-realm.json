@@ -53,11 +53,11 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": true,
       "redirectUris": [
-        "http://localhost:4200/*",
+        "${DAPH_URL}/*",
         "http://127.0.0.1:4200/*"
       ],
       "webOrigins": [
-        "http://localhost:4200",
+        "${DAPH_URL}",
         "http://127.0.0.1:4200",
         "+"
       ],
@@ -97,7 +97,7 @@
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "fbmcp-mcp-dev-secret-change-me",
+      "secret": "${FBMCP_MCP_CLIENT_SECRET}",
       "fullScopeAllowed": true,
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
@@ -128,7 +128,7 @@
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "fbmcp-admin-dev-secret-change-me",
+      "secret": "${FBMCP_ADMIN_CLIENT_SECRET}",
       "fullScopeAllowed": true,
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
@@ -170,7 +170,7 @@
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "fbmcp-assist-dev-secret-change-me",
+      "secret": "${FBMCP_ASSIST_CLIENT_SECRET}",
       "fullScopeAllowed": true,
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
