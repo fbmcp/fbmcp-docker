@@ -36,7 +36,7 @@ services:
   # Checks .env before anything starts (preflight/check.sh), then exits.
   preflight:
     <<: *hardened
-    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     network_mode: none
     read_only: true
     mem_limit: 64m
@@ -64,7 +64,7 @@ services:
   # FBMCPC_DB_USER role, which owns the database but is not a superuser (postgres/app-role.sql).
   postgres:
     <<: *postgres-caps
-    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     networks: [data]
     mem_limit: ${POSTGRES_MEMORY:-4g}
     command:
@@ -113,7 +113,7 @@ services:
   # every fbmcp-c start and changes nothing that is already there, except the role's password (FBMCPC_DB_PASSWORD).
   fbmcpc-db:
     <<: *hardened
-    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     networks: [data]
     read_only: true
     mem_limit: 128m
@@ -139,7 +139,7 @@ services:
   # passwords and sessions, and the reverse.
   keycloak-postgres:
     <<: *postgres-caps
-    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     networks: [kcdata]
     mem_limit: ${KEYCLOAK_POSTGRES_MEMORY:-512m}
     environment:
