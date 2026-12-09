@@ -501,7 +501,7 @@ services:
         ipv4_address: ${PROXY_ADDRESS:-172.30.80.10}
     read_only: true
     mem_limit: 256m
-    image: caddy:2.10@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb
+    image: caddy:2.11@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     profiles: ["proxy"]
     environment:
       DAPH_URL: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
