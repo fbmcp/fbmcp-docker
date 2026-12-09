@@ -144,7 +144,7 @@ or `admin`, and sets up a one-time password at the first sign-in.
 
 ## Input archives
 
-Place `.zip` or `.cab` archives in `./input/` — it is mounted into `fbmcp-w` at `/data/input` (which is configured in `runtime.allowedInputRoots`).
+Place `.zip` or `.cab` archives and `.xlsx` workbooks in `./input/`, or in folders below it. It is mounted into `fbmcp-w` at `/data/input`. The agent looks every 60 seconds and takes each new or changed file once it has not changed for 30 seconds (`cycle` in `fbmcp-w/fbmcp.template.json`). Each workflow gets only the files it reads: a workbook goes to the `xlsx` workflows that name one of its sheets, an archive to the other workflows. A copy of each file goes to the agent's backup folder; the file stays in `input/`.
 
 ## Resetting state
 

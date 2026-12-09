@@ -87,7 +87,7 @@ admin, create the agent under Agents with the id in `FBMCP_INSTANCE_ID`, create 
 `FBMCP_API_TOKEN` in `.env`. Usually agents run on the machines that hold the archives instead (fbmcp-w's own
 package, section 8).
 
-Put archives (`*.cab`, `*.zip`) in `input/`. The agent picks them up on its next cycle.
+Put archives (`*.cab`, `*.zip`) or workbooks (`*.xlsx`) in `input/`. The agent picks them up within about a minute and runs every workflow that reads them.
 
 ## 6. Running on a server
 

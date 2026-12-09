@@ -14,6 +14,8 @@
 #   - no password grant (ROPC) on the public clients fbmcp-portal and fbmcp-mcp-client;
 #   - the secrets of the clients fbmcp-mcp, fbmcp-admin and fbmcp-assist, from FBMCP_*_CLIENT_SECRET;
 #   - the optional client scope fbmcp-admin of fbmcp-mcp-client (the fbmcp-admin audience and the fbmcp-c roles).
+#   - the master realm's frontend URL, http://localhost:KEYCLOAK_PORT, so the admin console signs in on the host's
+#     port and never through the proxy (which blocks /admin and the master realm).
 set -euo pipefail
 
 KCADM=/opt/keycloak/bin/kcadm.sh
@@ -118,3 +120,7 @@ JSON
 fi
 mcp_client="$(required_client_id fbmcp-mcp-client)"
 kc update "clients/$mcp_client/optional-client-scopes/$admin_scope" -r "$REALM"
+
+# ---- the admin console: sign-in to the master realm on the host's port, not on KEYCLOAK_URL behind the proxy.
+kc update realms/master -s "attributes.frontendUrl=$(json "http://localhost:${KEYCLOAK_PORT:-8080}")"
+echo "keycloak-sync: admin console on http://localhost:${KEYCLOAK_PORT:-8080}/admin"

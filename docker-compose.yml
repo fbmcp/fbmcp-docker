@@ -183,6 +183,9 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HOSTNAME: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      # The proxy blocks /admin, so the admin console is served on the host's port only (keycloak-sync points the
+      # master realm there too).
+      KC_HOSTNAME_ADMIN: http://localhost:${KEYCLOAK_PORT:-8080}
       KC_HEALTH_ENABLED: "true"
       # xforwarded behind the proxy profile, so Keycloak sees the browser's address and https. Empty: not set.
       KC_PROXY_HEADERS: ${KEYCLOAK_PROXY_HEADERS:-}
@@ -221,6 +224,7 @@ services:
     environment:
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KEYCLOAK_PORT: ${KEYCLOAK_PORT:-8080}
       DAPH_URL: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
       FBMCP_MCP_CLIENT_SECRET: ${FBMCP_MCP_CLIENT_SECRET:-fbmcp-mcp-dev-secret-change-me}
       FBMCP_ADMIN_CLIENT_SECRET: ${FBMCP_ADMIN_CLIENT_SECRET:-fbmcp-admin-dev-secret-change-me}

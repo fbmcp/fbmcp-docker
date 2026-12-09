@@ -102,7 +102,8 @@ With this profile:
 - Every site gets HSTS, `X-Content-Type-Options: nosniff` and a `Referrer-Policy`. The API sites are never shown in
   a frame. Request bodies are limited (33 MB for fbmcp-c, which takes agents' segments; 1-4 MB elsewhere).
 - On `KEYCLOAK_URL`, the admin console (`/admin`) and the master realm answer 404. Manage Keycloak from the server
-  itself (an SSH tunnel to `127.0.0.1:KEYCLOAK_PORT`).
+  itself at http://localhost:KEYCLOAK_PORT/admin: Keycloak serves the admin console and its sign-in only there. From
+  another machine use an SSH tunnel with the same port on both ends (`ssh -L KEYCLOAK_PORT:127.0.0.1:KEYCLOAK_PORT`).
 
 ### PostgreSQL
 
@@ -255,7 +256,7 @@ As a Windows service, files are read next to `Fbmcp.Api.exe`. Model: `src/Fbmcp.
 | `Work:MaxAttempts` | int | `3` | ≥ 1 | Attempts before a work item fails. |
 | `Work:ExpiryCheckSeconds` | int | `10` | ≥ 1 | How often expired leases are looked for. |
 | `Work:PollCheckMilliseconds` | int | `1000` | ≥ 1 | How often a long-poll looks for new work. |
-| `Configs:MaxSchemaVersion` | int | `2` | ≥ 1 | Highest workflow `schemaVersion` fbmcp-c knows; higher ones get a warning. |
+| `Configs:MaxSchemaVersion` | int | `4` | ≥ 1 | Highest workflow `schemaVersion` fbmcp-c knows; higher ones get a warning. |
 | `Configs:MaxConfigBytes` | int | `1048576` | ≥ 1 | Largest workflow config accepted. |
 | `Ingest:Writers` | int | `4` | ≥ 1 | Concurrent COPY sessions; further requests wait. |
 
@@ -270,6 +271,7 @@ As a Windows service, files are read next to `Fbmcp.Api.exe`. Model: `src/Fbmcp.
 | `Retention:AuditDays` | int | `0` | ≥ 0 | Days of audit entries kept. |
 | `Retention:ReportRowsDays` | int | `0` | ≥ 0 | Days of report rows kept. |
 | `Retention:SummariesDays` | int | `0` | ≥ 0 | Days of summaries kept. |
+| `Retention:SnapshotStaleHours` | int | `24` | ≥ 0 | Hours after which a snapshot workflow's run that never committed or aborted has its data deleted. `0` never cleans. |
 | `Retention:IntervalHours` | int | `24` | ≥ 1 | How often the maintenance job (partitions, retention) runs. |
 
 ### Licenses (fbmcp-c's and daph's)

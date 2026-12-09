@@ -34,11 +34,14 @@
     "mode": "copy"
   },
   "cycle": {
-    "inputDir": null,
+    "inputDir": "/data/input",
     "patterns": [
       "*.cab",
-      "*.zip"
+      "*.zip",
+      "*.xlsx"
     ],
-    "intervalSec": 0
+    "recursive": true,
+    "settleSec": 30,
+    "intervalSec": 60
   }
 }
