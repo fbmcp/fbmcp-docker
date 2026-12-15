@@ -14,7 +14,7 @@ COPY global.json Directory.Build.props fbmcp-c.slnx ./
 COPY src/ src/
 RUN dotnet publish src/Fbmcp.Api -c Release -o /app/publish
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble@sha256:70aed2775011f119f2f2cca25a498b252db7bd67e6a683fd2b76ac729c21e784 AS runtime
 # libcurl4t64 is for fbmcp-w (fbmdr's reporters link it); the sandbox never runs a reporter, but the library loads.
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates libzstd1 libcurl4t64 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
