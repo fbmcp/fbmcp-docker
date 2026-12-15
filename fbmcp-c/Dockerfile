@@ -7,7 +7,7 @@
 # from the fbmcp-w image of the same build: the build context `fbmcp_w` (compose: service:fbmcp-w; by hand:
 # --build-context fbmcp_w=docker-image://ghcr.io/fbmcp/fbmcp-w:<version>).
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da AS build
 WORKDIR /src
 
 COPY global.json Directory.Build.props fbmcp-c.slnx ./
