@@ -1,0 +1,207 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+
+# The auth deployment: Keycloak and fbmcp-a. It runs on its own, on this host or on another one, with its own
+# PostgreSQL. Every application stack reaches it through its public URLs (KEYCLOAK_URL, FBMCP_AUTH_URL); the app
+# stack's Caddy forwards those names here.
+#
+#   docker compose -p fbmcp-auth -f docker-compose.auth.yml up -d --build
+#
+# The ports are published on AUTH_BIND_ADDRESS (default: every address) so an app host can reach them. Firewall them
+# to the hosts that run the application stacks; only the app stack's proxy needs them.
+#
+# Every setting: CONFIGURATION.md (auth deployment).
+
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+# PostgreSQL's entrypoint switches to the postgres user and fixes the data folder's owner, so it keeps these.
+x-postgres-caps: &postgres-caps
+  cap_drop: [ALL]
+  cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # Checks the auth settings before anything starts (preflight/auth-check.sh), then exits.
+  preflight:
+    <<: *hardened
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    network_mode: none
+    read_only: true
+    mem_limit: 64m
+    entrypoint: ["/bin/sh", "/auth-check.sh"]
+    environment:
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      FBMCP_AUTH_CLIENT_SECRET: ${FBMCP_AUTH_CLIENT_SECRET:-fbmcp-a-dev-secret-change-me}
+      FBMCP_AUTH_SERVICE_SECRET: ${FBMCP_AUTH_SERVICE_SECRET:-fbmcp-auth-dev-secret-change-me}
+      DAPH_URL: ${DAPH_URL:-}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-}
+      FBMCP_AUTH_URL: ${FBMCP_AUTH_URL:-}
+      KEYCLOAK_PROXY_HEADERS: ${KEYCLOAK_PROXY_HEADERS:-}
+    volumes:
+      - ./preflight/auth-check.sh:/auth-check.sh:ro
+
+  # Keycloak's own PostgreSQL. Its data never leaves this deployment; the volume is not a backup.
+  keycloak-postgres:
+    <<: *postgres-caps
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    networks: [kcdata]
+    mem_limit: ${KEYCLOAK_POSTGRES_MEMORY:-512m}
+    environment:
+      POSTGRES_USER: ${KEYCLOAK_DB_USER:-keycloak}
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+      POSTGRES_DB: keycloak
+    volumes:
+      - kcdata:/var/lib/postgresql/data
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${KEYCLOAK_DB_USER:-keycloak} -d keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  keycloak:
+    <<: *hardened
+    networks: [kcdata, auth]
+    mem_limit: ${KEYCLOAK_MEMORY:-1536m}
+    # 26.2+ has standard token exchange (RFC 8693), which fbmcp-a runs for the other services.
+    image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+    # Installs daph's sign-in theme with the BRAND_* settings, then runs kc.sh with the command below.
+    entrypoint: ["/opt/keycloak/daph-entrypoint.sh"]
+    # Production mode, with its data in PostgreSQL (database keycloak). The realm is imported from fbmcp-realm.json
+    # only when it does not exist yet; keycloak-sync applies the settings from the environment after that.
+    command: ["start", "--import-realm"]
+    environment:
+      # The brand of the portal and its sign-in page; the same values go to the daph containers.
+      BRAND_PRESET: ${BRAND_PRESET:-}
+      BRAND_NAME: ${BRAND_NAME:-}
+      BRAND_LOGO: ${BRAND_LOGO:-}
+      BRAND_LOGO_DARK: ${BRAND_LOGO_DARK:-}
+      BRAND_FAVICON: ${BRAND_FAVICON:-}
+      BRAND_ACCENT: ${BRAND_ACCENT:-}
+      BRAND_ACCENT_DARK: ${BRAND_ACCENT_DARK:-}
+      BRAND_FONT_FAMILY: ${BRAND_FONT_FAMILY:-}
+      BRAND_FONT_CSS: ${BRAND_FONT_CSS:-}
+      BRAND_FONT_FILE: ${BRAND_FONT_FILE:-}
+      # Creates Keycloak's admin user on the first start only. Later, change the password in the admin console.
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-postgres:5432/keycloak
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:-keycloak}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+      # One Keycloak per deployment: no cluster.
+      KC_CACHE: local
+      # Plain HTTP behind the app stack's proxy; the public address is KEYCLOAK_URL.
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      # The proxy blocks /admin, so the admin console is served on this host's port only.
+      KC_HOSTNAME_ADMIN: ${KEYCLOAK_ADMIN_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}
+      KC_HEALTH_ENABLED: "true"
+      # xforwarded: the app stack's proxy sends the browser's address and https. Empty: not set.
+      KC_PROXY_HEADERS: ${KEYCLOAK_PROXY_HEADERS:-}
+      # For the placeholders in fbmcp-realm.json, read on the first import.
+      DAPH_URL: ${DAPH_URL:-http://localhost:4200}
+      # The other stacks' portals that sign in through this deployment (comma-separated), besides DAPH_URL.
+      PORTAL_URLS: ${PORTAL_URLS:-}
+      FBMCP_AUTH_CLIENT_SECRET: ${FBMCP_AUTH_CLIENT_SECRET:-fbmcp-a-dev-secret-change-me}
+      FBMCP_HEADLESS_CLIENT_SECRET: ${FBMCP_HEADLESS_CLIENT_SECRET:-}
+      FBMCP_HEADLESS_ROLE: ${FBMCP_HEADLESS_ROLE:-operator}
+    ports:
+      - "${AUTH_BIND_ADDRESS:-0.0.0.0}:${KEYCLOAK_PORT:-8080}:8080"
+    volumes:
+      - ./keycloak/fbmcp-realm.json:/opt/keycloak/data/import/fbmcp-realm.json:ro
+      - ./keycloak/theme/daph:/opt/keycloak/daph-theme:ro
+      - ./keycloak/entrypoint.sh:/opt/keycloak/daph-entrypoint.sh:ro
+      - ./brand:/brand:ro
+    depends_on:
+      keycloak-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      # start rebuilds Keycloak for PostgreSQL on every start, which takes longer than start-dev.
+      start_period: 60s
+
+  # Applies the realm settings from the environment (DAPH_URL, FBMCP_AUTH_CLIENT_SECRET) to the running Keycloak
+  # with kcadm, then exits (keycloak/sync-realm.sh). Nothing waits for it: if it fails, the deployment still starts
+  # and `docker compose logs keycloak-sync` says why.
+  keycloak-sync:
+    <<: *hardened
+    image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+    networks: [auth]
+    mem_limit: 512m
+    entrypoint: ["/bin/bash", "/opt/keycloak/sync-realm.sh"]
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KEYCLOAK_PORT: ${KEYCLOAK_PORT:-8080}
+      KEYCLOAK_ADMIN_URL: ${KEYCLOAK_ADMIN_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}
+      DAPH_URL: ${DAPH_URL:-http://localhost:4200}
+      # The other stacks' portals that sign in through this deployment (comma-separated), besides DAPH_URL.
+      PORTAL_URLS: ${PORTAL_URLS:-}
+      FBMCP_AUTH_CLIENT_SECRET: ${FBMCP_AUTH_CLIENT_SECRET:-fbmcp-a-dev-secret-change-me}
+      FBMCP_HEADLESS_CLIENT_SECRET: ${FBMCP_HEADLESS_CLIENT_SECRET:-}
+      FBMCP_HEADLESS_ROLE: ${FBMCP_HEADLESS_ROLE:-operator}
+    volumes:
+      - ./keycloak/sync-realm.sh:/opt/keycloak/sync-realm.sh:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  # The Keycloak integration: token checks, token exchanges, the realm's users and their roles. The application
+  # stacks ask it at FBMCP_AUTH_URL; nothing else talks to Keycloak except daph's sign-in and the MCP servers'
+  # public sign-in address.
+  fbmcp-a:
+    <<: *hardened
+    networks: [auth]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    mem_limit: ${FBMCP_AUTH_MEMORY:-256m}
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-a:${FBMCP_VERSION:-dev}
+    build:
+      context: ../fbmcp-a
+      dockerfile: ../fbmcp-docker/fbmcp-a/Dockerfile
+    environment:
+      Urls: http://+:5120
+      # The issuer is the public URL; the metadata and the admin API are reached inside this deployment.
+      Keycloak__Authority: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
+      Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
+      Keycloak__TokenEndpoint: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
+      Keycloak__AdminUrl: http://keycloak:8080/admin/realms/fbmcp
+      Keycloak__RequireHttpsMetadata: "false"
+      Keycloak__ClientId: fbmcp-a
+      Keycloak__ClientSecret: ${FBMCP_AUTH_CLIENT_SECRET:-fbmcp-a-dev-secret-change-me}
+      Auth__ServiceSecret: ${FBMCP_AUTH_SERVICE_SECRET:-fbmcp-auth-dev-secret-change-me}
+      # The portals' origins, allowed to call /v1 (daph reads the user and the users list in the browser):
+      # DAPH_URL and every other stack's portal in PORTAL_URLS (comma-separated).
+      Cors__Origins__0: ${DAPH_URL:-http://localhost:4200}
+      Cors__Origins__1: ${PORTAL_URLS:-}
+    cpus: ${FBMCP_AUTH_CPUS:-0.25}
+    ports:
+      - "${AUTH_BIND_ADDRESS:-0.0.0.0}:${FBMCP_AUTH_PORT:-5120}:5120"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5120/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+networks:
+  # Keycloak's own database, with no way out of this deployment.
+  kcdata:
+    internal: true
+  # Keycloak and fbmcp-a speak to each other here; the ports above carry the public traffic.
+  auth: {}
+
+volumes:
+  kcdata:

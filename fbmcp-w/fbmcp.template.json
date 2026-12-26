@@ -10,6 +10,9 @@
     "allowedOutputRoots": [],
     "allowedReportHosts": [],
     "allowedEnv": [],
+    "allowedApiHosts": [],
+    "allowedHttpApiHosts": [],
+    "allowedConnections": [],
     "allowedPlugins": []
   },
   "workflowsDir": "/data/workflows",
@@ -36,9 +39,7 @@
   "cycle": {
     "inputDir": "/data/input",
     "patterns": [
-      "*.cab",
-      "*.zip",
-      "*.xlsx"
+      "*"
     ],
     "recursive": true,
     "settleSec": 30,

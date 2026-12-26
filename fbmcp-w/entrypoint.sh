@@ -33,7 +33,18 @@ jq \
   --arg id "$INSTANCE_ID" \
   --arg url "$API_URL" \
   --arg wfs "$WORKFLOWS_CSV" \
-  '.instanceId = $id | .remote.baseUrl = $url | .license.dir = "/licenses" | .remote.workflows = (if $wfs == "" then [] else ($wfs | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))) end)' \
+  --arg api "${FBMCP_API_HOSTS:-}" \
+  --arg http "${FBMCP_HTTP_API_HOSTS:-}" \
+  --arg db "${FBMCP_DB_HOSTS:-}" \
+  --arg env "${FBMCP_ALLOWED_ENV:-}" \
+  --arg plugs "${FBMCP_PLUGS:-}" \
+  --slurpfile known /opt/fbmcp/plugs.json \
+  'def csv: split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0));
+   .instanceId = $id | .remote.baseUrl = $url | .license.dir = "/licenses" | .remote.workflows = ($wfs | csv)
+   | .runtime.allowedApiHosts = (($api + "," + $http) | csv | unique) | .runtime.allowedHttpApiHosts = ($http | csv)
+   | .runtime.allowedConnections = ($db | csv) | .runtime.allowedEnv = ($env | csv)
+   | .runtime.plugs = ($plugs | csv | unique | map(. as $name | ($known[0][] | select(.name == $name))
+       // error("FBMCP_PLUGS names an unknown plug: \($name)")))' \
   /opt/fbmcp/fbmcp.template.json > "$CONFIG_FILE"
 
 echo "Validating config and starting fbmcp serve (${INSTANCE_ID}) ..."

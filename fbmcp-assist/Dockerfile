@@ -8,8 +8,13 @@ WORKDIR /src
 
 COPY global.json Directory.Build.props fbmcp-assist.slnx ./
 COPY src/ src/
+# The service asks fbmcp-a to check tokens and exchange them: its client library is at /fbmcp-a.
+COPY --from=fbmcp_a . /fbmcp-a/
 # The projects compile ../../../../shared/StartupIntegrity.cs, which is /shared from /src/src/<project>.
 COPY --from=fbmcp_ai_shared . /shared/
+# The domain packs' assistant texts (fbmcp-ai/domains), compiled in as resources from ../../../../domains, which is
+# /domains from /src/src/Fbmcp.Assist.
+COPY --from=fbmcp_ai_domains . /domains/
 RUN dotnet publish src/Fbmcp.Assist -c Release -o /app/publish
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5 AS runtime

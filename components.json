@@ -5,11 +5,17 @@
   "components": {
     "fbme": "v4.0.0",
     "fbmp": "v4.0.0",
+    "fbma": "v4.0.0",
+    "fbmq": "v4.0.0",
     "fbmdr": "v4.0.0",
+    "fbmcp-plugs": "v1.0.0",
     "fbmcp-w": "v4.0.0",
     "fbmcp-c": "v4.0.0",
     "daph": "v4.0.0",
     "fbmcp-ai": "v4.0.0",
-    "fbmcp-l": "v4.0.0"
+    "fbmcp-l": "v4.0.0",
+    "fbmcp-a": "v4.0.0",
+    "fbmcp-crud": "v4.0.0",
+    "fbmcp-ml": "v4.0.0"
   }
 }

@@ -12,10 +12,13 @@ WORKDIR /src
 
 COPY global.json Directory.Build.props fbmcp-c.slnx ./
 COPY src/ src/
+# Fbmcp.Api references fbmcp-a's client library: the project expects it at /fbmcp-a.
+COPY --from=fbmcp_a . /fbmcp-a/
 RUN dotnet publish src/Fbmcp.Api -c Release -o /app/publish
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5 AS runtime
 # libcurl4t64 is for fbmcp-w (fbmdr's reporters link it); the sandbox never runs a reporter, but the library loads.
+# The sandbox reads no sources, so fbmq's database clients are not installed: fbmcp-w loads fbmq only for a source.
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates libzstd1 libcurl4t64 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/publish/ ./

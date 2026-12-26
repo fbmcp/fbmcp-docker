@@ -1,0 +1,20 @@
+[
+  {
+    "name": "dubai-dld",
+    "path": "/opt/fbmcp/plugs/dubai-dld",
+    "allowedHosts": ["data.dubai", "cdn.data.dubai"]
+  },
+  {
+    "name": "abudhabi-adrec",
+    "path": "/opt/fbmcp/plugs/abudhabi-adrec",
+    "allowedHosts": ["marketintel-api.quanta.ae"]
+  },
+  {
+    "name": "agency-listings",
+    "path": "/opt/fbmcp/plugs/agency-listings",
+    "allowedHosts": [
+      "providentestate.com", "nasluxury.com", "www.moonstayad.com",
+      "skoreal.gr", "invista.gr", "www.kentriki.gr", "barnes-greece.com", "grecahouse.com"
+    ]
+  }
+]

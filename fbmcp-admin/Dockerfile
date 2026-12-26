@@ -8,6 +8,8 @@ WORKDIR /src
 
 COPY global.json Directory.Build.props fbmcp-admin.slnx ./
 COPY src/ src/
+# The service asks fbmcp-a to check tokens and exchange them: its client library is at /fbmcp-a.
+COPY --from=fbmcp_a . /fbmcp-a/
 # The projects compile ../../../../shared/StartupIntegrity.cs, which is /shared from /src/src/<project>.
 COPY --from=fbmcp_ai_shared . /shared/
 RUN dotnet publish src/Fbmcp.Admin -c Release -o /app/publish

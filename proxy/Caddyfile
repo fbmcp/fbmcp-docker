@@ -35,9 +35,9 @@
 	reverse_proxy daph:8080
 }
 
+# The auth deployment (docker-compose.auth.yml) may run on another host: this site forwards to KEYCLOAK_UPSTREAM.
 # Keycloak sends its own frame headers per realm; keycloak-js needs its pages in a hidden frame of the portal.
-# The admin console and the master realm are not reachable through the proxy: manage Keycloak from the host
-# (http://127.0.0.1:KEYCLOAK_PORT). keycloak-sync talks to keycloak:8080 directly.
+# The admin console and the master realm are not reachable through the proxy: manage Keycloak on the auth host.
 {$KEYCLOAK_URL} {
 	import security
 	request_body {
@@ -45,10 +45,20 @@
 	}
 	@blocked path /admin /admin/* /realms/master /realms/master/*
 	respond @blocked 404
-	reverse_proxy keycloak:8080
+	reverse_proxy {$KEYCLOAK_UPSTREAM}
 }
 
+# fbmcp-a: token checks, token exchange, users and roles for daph and the modules (FBMCP_AUTH_UPSTREAM).
 # Agents send ingest segments here: fbmcp-c accepts request bodies up to 32 MB (Program.cs, MaxRequestBodySize).
+{$FBMCP_AUTH_URL} {
+	import security
+	import noframes
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy {$FBMCP_AUTH_UPSTREAM}
+}
+
 {$FBMCPC_URL} {
 	import security
 	import noframes
@@ -76,11 +86,43 @@
 	reverse_proxy fbmcp-admin:5110
 }
 
+{$FBMCP_HOUSES_URL} {
+	import security
+	import noframes
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy fbmcp-houses-mcp:5140
+}
+
 {$FBMCP_ASSIST_URL} {
 	import security
 	import noframes
 	request_body {
 		max_size 1MB
 	}
+	# Only fbmcp-c calls these, inside the compose network.
+	@internal path /internal /internal/*
+	respond @internal 404
 	reverse_proxy fbmcp-assist:5100
+}
+
+# fbmcp-crud's real-estate API: a user's own houses (daph's My houses).
+{$FBMCP_CRUD_URL} {
+	import security
+	import noframes
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy fbmcp-crud-real-estate:5130
+}
+
+# fbmcp-crud's monitoring API: opt-in incident management and external ITSM bridges.
+{$FBMCP_INCIDENTS_URL} {
+	import security
+	import noframes
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy fbmcp-crud-monitoring:5130
 }

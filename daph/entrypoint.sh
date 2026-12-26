@@ -6,11 +6,17 @@ KEYCLOAK_AUTHORITY="${KEYCLOAK_AUTHORITY:-http://localhost:8080/realms/fbmcp}"
 KEYCLOAK_CLIENT_ID="${KEYCLOAK_CLIENT_ID:-fbmcp-portal}"
 # Empty: no AI mode in the portal.
 ASSIST_URL="${ASSIST_URL:-}"
+AUTH_URL="${AUTH_URL:-}"
+# Empty: no My houses in the real-estate workspace.
+CRUD_URL="${CRUD_URL:-}"
+# Empty: no opt-in Incident management in Monitoring workspaces.
+INCIDENTS_URL="${INCIDENTS_URL:-}"
 # The portal's branding, from the BRAND_* settings (see README.md, Branding). All empty: daph's own look.
 # Files (logo, favicon, font) are in ./brand, served as brand/<file>.
 json() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 BRAND_KEYS=""
 add() { [ -n "$2" ] && BRAND_KEYS="${BRAND_KEYS:+$BRAND_KEYS, }\"$1\": $3"; return 0; }
+add preset "${BRAND_PRESET:-}" "$(json "${BRAND_PRESET:-}")"
 add name "${BRAND_NAME:-}" "$(json "${BRAND_NAME:-}")"
 add logo "${BRAND_LOGO:-}" "$(json "brand/${BRAND_LOGO:-}")"
 add logoDark "${BRAND_LOGO_DARK:-}" "$(json "brand/${BRAND_LOGO_DARK:-}")"
@@ -34,6 +40,9 @@ cat > /tmp/daph-config.json <<EOF
 {
   "apiUrl": "${API_URL}",
   "assistUrl": "${ASSIST_URL}",
+  "authApiUrl": "${AUTH_URL}",
+  "crudUrl": "${CRUD_URL}",
+  "incidentsUrl": "${INCIDENTS_URL}",
   "auth": {
     "authority": "${KEYCLOAK_AUTHORITY}",
     "clientId": "${KEYCLOAK_CLIENT_ID}"
@@ -42,12 +51,18 @@ cat > /tmp/daph-config.json <<EOF
 EOF
 
 # The Content-Security-Policy: scripts only from the portal itself plus the hashed inline scripts of index.html;
-# connections only to the portal, fbmcp-c, Keycloak and fbmcp-assist; frames only from Keycloak (keycloak-js);
+# connections only to the portal, fbmcp-c, fbmcp-a, Keycloak, fbmcp-assist and fbmcp-crud; frames only from Keycloak (keycloak-js) and,
+# where houses are sold on platforms, from Channex (its page to link an account);
 # never shown in a frame. Angular sets inline styles, so style-src allows them.
 origin() { printf '%s' "$1" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/?]+).*#\1#'; }
 KC_ORIGIN="$(origin "$KEYCLOAK_AUTHORITY")"
 CONNECT="'self' $(origin "$API_URL") $KC_ORIGIN"
 [ -n "$ASSIST_URL" ] && CONNECT="$CONNECT $(origin "$ASSIST_URL")"
+[ -n "$AUTH_URL" ] && CONNECT="$CONNECT $(origin "$AUTH_URL")"
+[ -n "$CRUD_URL" ] && CONNECT="$CONNECT $(origin "$CRUD_URL")"
+FRAME="$KC_ORIGIN"
+[ -n "${CHANNEX_URL:-}" ] && FRAME="$FRAME $(origin "$CHANNEX_URL")"
+[ -n "$INCIDENTS_URL" ] && CONNECT="$CONNECT $(origin "$INCIDENTS_URL")"
 STYLE="'self' 'unsafe-inline'"
 FONT="'self' data:"
 if [ -n "${BRAND_FONT_CSS:-}" ]; then
@@ -56,7 +71,7 @@ if [ -n "${BRAND_FONT_CSS:-}" ]; then
   FONT="$FONT https:"
 fi
 SCRIPT_HASHES="$(cat /etc/nginx/csp-script-hashes 2>/dev/null || true)"
-CSP="default-src 'self'; script-src 'self' $SCRIPT_HASHES; style-src $STYLE; font-src $FONT; img-src 'self' data: blob:; connect-src $CONNECT; frame-src $KC_ORIGIN; form-action 'self' $KC_ORIGIN; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+CSP="default-src 'self'; script-src 'self' $SCRIPT_HASHES; style-src $STYLE; font-src $FONT; img-src 'self' data: blob:; connect-src $CONNECT; frame-src $FRAME; form-action 'self' $KC_ORIGIN; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
 cat > /tmp/daph-security-headers.conf <<HEADERS
 add_header Content-Security-Policy "$CSP" always;
 add_header X-Content-Type-Options "nosniff" always;

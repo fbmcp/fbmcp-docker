@@ -1,0 +1,29 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+#
+# Headless monitoring override (docs/features/headless-monitoring.md in daph).
+#
+# Runs the full monitoring engine (fbmcp-c, fbmcp-w, fbmcp-crud-monitoring, fbmcp-query, fbmcp-admin, fbmcp-ml)
+# without the daph portal container or daph.lic:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.headless.yml up -d
+#
+# To run daph AND headless clients in parallel, use docker-compose.yml directly (optionally setting
+# FBMCP_HEADLESS_CLIENT_SECRET in the auth deployment and OEM_CORS_ORIGIN / HEADLESS_ALERT_LINK_TEMPLATE here).
+
+services:
+  fbmcp-c:
+    environment:
+      Monitoring__Headless: "true"
+      Alerts__PortalBaseUrl: ${HEADLESS_PORTAL_URL:-}
+      Alerts__AlertLinkTemplate: ${HEADLESS_ALERT_LINK_TEMPLATE:-}
+      Cors__Origins__0: ${OEM_CORS_ORIGIN:-}
+
+  fbmcp-crud-monitoring:
+    environment:
+      Incidents__PortalBaseUrl: ${HEADLESS_PORTAL_URL:-}
+      Cors__Origins__0: ${OEM_CORS_ORIGIN:-}
+
+  # Keep daph out of the default headless startup unless --profile headed is explicitly passed.
+  daph:
+    profiles: ["headed"]

@@ -3,7 +3,8 @@
 
 # Builds the whole fbmcp solution from the repositories at the tags in components.json, and
 # packages it (uploaded as dist-* artifacts):
-#   images  the six fbmcp images (fbmcp-c, daph, fbmcp-query, fbmcp-admin, fbmcp-assist, fbmcp-w) built on
+#   images  the nine fbmcp images (fbmcp-a, fbmcp-c, daph, fbmcp-query, fbmcp-admin, fbmcp-assist, fbmcp-houses-mcp,
+#           fbmcp-crud-real-estate, fbmcp-w) built on
 #           native linux/amd64 and linux/arm64 runners, saved together with postgres, keycloak and caddy
 #           for offline installs: fbmcp-docker-images-X.Y.Z-linux-{x64,arm64}.tar.gz.
 #   bundle  everything needed to run the release images except the licenses, which the customer
@@ -64,6 +65,18 @@ jobs:
           token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
       - uses: actions/checkout@v5
         with:
+          repository: fbmcp/fbma
+          ref: ${{ env.FBMA_REF }}
+          path: fbma
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmq
+          ref: ${{ env.FBMQ_REF }}
+          path: fbmq
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
           repository: fbmcp/fbmdr
           ref: ${{ env.FBMDR_REF }}
           path: fbmdr
@@ -73,6 +86,18 @@ jobs:
           repository: fbmcp/fbmcp-w
           ref: ${{ env.FBMCP_W_REF }}
           path: fbmcp-w
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-plugs
+          ref: ${{ env.FBMCP_PLUGS_REF }}
+          path: fbmcp-plugs
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-a
+          ref: ${{ env.FBMCP_A_REF }}
+          path: fbmcp-a
           token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
       - uses: actions/checkout@v5
         with:
@@ -92,6 +117,12 @@ jobs:
           ref: ${{ env.FBMCP_AI_REF }}
           path: fbmcp-ai
           token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-crud
+          ref: ${{ env.FBMCP_CRUD_REF }}
+          path: fbmcp-crud
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
 
       # The images and their build caches need more room than a runner has free.
       - name: Free disk space
@@ -99,9 +130,11 @@ jobs:
           sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/dotnet /opt/hostedtoolcache/CodeQL || true
           df -h /
 
-      - name: Check the compose file
+      - name: Check the compose files
         working-directory: fbmcp-docker
-        run: docker compose config -q
+        run: |
+          docker compose config -q
+          docker compose -f docker-compose.auth.yml config -q
 
       - name: Build the images
         working-directory: fbmcp-docker
@@ -109,17 +142,24 @@ jobs:
         env:
           INTEGRITY_SIGNING_KEY: ${{ secrets.INTEGRITY_SIGNING_KEY }}
           INTEGRITY_KEY_ID: ${{ secrets.INTEGRITY_KEY_ID }}
-        run: docker compose build fbmcp-c daph fbmcp-query fbmcp-admin fbmcp-assist fbmcp-w
+        run: |
+          docker compose build fbmcp-c daph fbmcp-query fbmcp-admin fbmcp-assist fbmcp-houses-mcp fbmcp-crud-real-estate fbmcp-w
+          docker compose -f docker-compose.auth.yml build fbmcp-a
 
       - name: Pull the third-party images
         working-directory: fbmcp-docker
-        run: docker compose --profile proxy pull postgres keycloak proxy
+        run: |
+          docker compose --profile proxy pull postgres proxy
+          docker compose -f docker-compose.auth.yml pull keycloak keycloak-postgres
 
       - name: Save every image
         working-directory: fbmcp-docker
         run: |
           mkdir -p ../dist
-          images="$(docker compose --profile proxy config --images | sort -u)"
+          images="$({
+            docker compose --profile proxy config --images
+            docker compose -f docker-compose.auth.yml config --images
+          } | sort -u)"
           echo "$images"
           docker save $images | gzip -1 > "../dist/fbmcp-docker-images-$VERSION-${{ matrix.platform }}.tar.gz"
           ls -lh ../dist
@@ -144,18 +184,21 @@ jobs:
           b="out/$name"
           mkdir -p "$b/keycloak" "$b/proxy" "$b/preflight" "$b/postgres" "$b/brand" "$b/licenses" "$b/input" dist
 
-          # The compose file without the build sections: the bundle runs the release's images.
+          # The compose files without the build sections: the bundle runs the release's images.
           # yq (mikefarah v4) is on the GitHub runners.
-          yq 'del(.services[].build)' docker-compose.yml \
-            | sed "s/\${FBMCP_VERSION:-dev}/\${FBMCP_VERSION:-$VERSION}/" > "$b/docker-compose.yml"
+          for f in docker-compose.yml docker-compose.auth.yml; do
+            yq 'del(.services[].build)' "$f" \
+              | sed "s/\${FBMCP_VERSION:-dev}/\${FBMCP_VERSION:-$VERSION}/" > "$b/$f"
+          done
 
           sed "s/^# FBMCP_VERSION=dev$/FBMCP_VERSION=$VERSION/" .env.example > "$b/.env.example"
+          sed "s/^# FBMCP_VERSION=dev$/FBMCP_VERSION=$VERSION/" .env.auth.example > "$b/.env.auth.example"
 
           cp INSTALL.md "$b/README.md"
           cp CONFIGURATION.md components.json "$b/"
           cp -R keycloak/fbmcp-realm.json keycloak/entrypoint.sh keycloak/sync-realm.sh keycloak/theme "$b/keycloak/"
           cp proxy/Caddyfile "$b/proxy/"
-          cp preflight/check.sh "$b/preflight/"
+          cp preflight/check.sh preflight/auth-check.sh "$b/preflight/"
           cp postgres/app-role.sql "$b/postgres/"
           cp brand/README.md "$b/brand/"
           touch "$b/input/.gitkeep"
@@ -166,9 +209,11 @@ jobs:
           if grep -rq seedHex "$b"; then echo "::error::a private key is in the bundle"; exit 1; fi
           if ls "$b"/licenses/*.lic >/dev/null 2>&1; then echo "::error::a license is in the bundle"; exit 1; fi
 
-          # The bundle must be a valid compose project on its own.
+          # The bundle must be two valid compose projects on its own.
           (cd "$b" && cp .env.example .env && docker compose config -q && rm .env)
+          (cd "$b" && cp .env.auth.example .env && docker compose -f docker-compose.auth.yml config -q && rm .env)
           grep -q 'build:' "$b/docker-compose.yml" && { echo "::error::build sections left in the bundle"; exit 1; } || true
+          grep -q 'build:' "$b/docker-compose.auth.yml" && { echo "::error::build sections left in the auth bundle"; exit 1; } || true
 
           tar -C out -czf "dist/$name.tar.gz" "$name"
           cp CONFIGURATION.md "dist/fbmcp-docker-$VERSION-configuration.md"

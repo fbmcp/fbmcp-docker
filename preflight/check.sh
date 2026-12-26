@@ -19,24 +19,34 @@ secret() {
   fi
 }
 secret POSTGRES_PASSWORD "${POSTGRES_PASSWORD:-}" fbmcpc 16
-secret KEYCLOAK_DB_PASSWORD "${KEYCLOAK_DB_PASSWORD:-}" keycloak 16
-secret KEYCLOAK_ADMIN_PASSWORD "${KEYCLOAK_ADMIN_PASSWORD:-}" admin 16
-secret FBMCP_MCP_CLIENT_SECRET "${FBMCP_MCP_CLIENT_SECRET:-}" fbmcp-mcp-dev-secret-change-me 32
-secret FBMCP_ADMIN_CLIENT_SECRET "${FBMCP_ADMIN_CLIENT_SECRET:-}" fbmcp-admin-dev-secret-change-me 32
-secret FBMCP_ASSIST_CLIENT_SECRET "${FBMCP_ASSIST_CLIENT_SECRET:-}" fbmcp-assist-dev-secret-change-me 32
+secret FBMCP_AUTH_SERVICE_SECRET "${FBMCP_AUTH_SERVICE_SECRET:-}" fbmcp-auth-dev-secret-change-me 32
+secret FBMCP_REPORT_SECRET "${FBMCP_REPORT_SECRET:-}" fbmcp-report-dev-secret-change-me 32
+secret FBMCP_ML_SECRET "${FBMCP_ML_SECRET:-}" fbmcp-ml-dev-secret-change-me 32
 secret FBMCPC_DB_PASSWORD "${FBMCPC_DB_PASSWORD:-}" fbmcpc_app 16
+secret FBMCP_CRUD_DB_PASSWORD "${FBMCP_CRUD_DB_PASSWORD:-}" fbmcp_crud_app 16
 secret FBMCP_AUDIT_KEY "${FBMCP_AUDIT_KEY:-}" "" 32
 
-for pair in "DAPH_URL=${DAPH_URL:-}" "KEYCLOAK_URL=${KEYCLOAK_URL:-}" "FBMCPC_URL=${FBMCPC_URL:-}" \
-  "FBMCP_QUERY_URL=${FBMCP_QUERY_URL:-}" "FBMCP_ADMIN_URL=${FBMCP_ADMIN_URL:-}" "FBMCP_ASSIST_URL=${FBMCP_ASSIST_URL:-}"; do
+for pair in "DAPH_URL=${DAPH_URL:-}" "KEYCLOAK_URL=${KEYCLOAK_URL:-}" "FBMCP_AUTH_URL=${FBMCP_AUTH_URL:-}" \
+  "FBMCPC_URL=${FBMCPC_URL:-}" "FBMCP_QUERY_URL=${FBMCP_QUERY_URL:-}" "FBMCP_ADMIN_URL=${FBMCP_ADMIN_URL:-}" \
+  "FBMCP_ASSIST_URL=${FBMCP_ASSIST_URL:-}" "FBMCP_HOUSES_URL=${FBMCP_HOUSES_URL:-}"; do
   case "${pair#*=}" in
     https://*) ;;
     *) fail "${pair%%=*} must be an https:// address served by the reverse proxy (--profile proxy)." ;;
   esac
 done
-[ "${KEYCLOAK_PROXY_HEADERS:-}" = "xforwarded" ] ||
-  fail "KEYCLOAK_PROXY_HEADERS must be xforwarded behind the reverse proxy."
-
+# Only a portal for the user's own houses has it.
+if [ -n "${FBMCP_CRUD_URL:-}" ]; then
+  case "${FBMCP_CRUD_URL}" in
+    https://*) ;;
+    *) fail "FBMCP_CRUD_URL must be an https:// address served by the reverse proxy (--profile proxy)." ;;
+  esac
+fi
+if [ -n "${FBMCP_INCIDENTS_URL:-}" ]; then
+  case "${FBMCP_INCIDENTS_URL}" in
+    https://*) ;;
+    *) fail "FBMCP_INCIDENTS_URL must be an https:// address served by the reverse proxy (--profile proxy)." ;;
+  esac
+fi
 if [ "$failed" -ne 0 ]; then
   echo "preflight: the stack was not started." >&2
   exit 1

@@ -1,5 +1,7 @@
 # Local settings may hold secrets.
 .env
+# Passwords and tokens of the APIs and databases the agent reads.
+sources.env
 # The archives to analyze are data, not part of the repository.
 input/*
 !input/.gitkeep

@@ -3,6 +3,7 @@
 
 # The brand of the portal and its sign-in page (README.md, Branding). All empty: daph's own look.
 x-brand: &brand
+  BRAND_PRESET: ${BRAND_PRESET:-}
   BRAND_NAME: ${BRAND_NAME:-}
   BRAND_LOGO: ${BRAND_LOGO:-}
   BRAND_LOGO_DARK: ${BRAND_LOGO_DARK:-}
@@ -43,20 +44,22 @@ services:
     entrypoint: ["/bin/sh", "/check.sh"]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fbmcpc}
-      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      FBMCP_MCP_CLIENT_SECRET: ${FBMCP_MCP_CLIENT_SECRET:-fbmcp-mcp-dev-secret-change-me}
-      FBMCP_ADMIN_CLIENT_SECRET: ${FBMCP_ADMIN_CLIENT_SECRET:-fbmcp-admin-dev-secret-change-me}
-      FBMCP_ASSIST_CLIENT_SECRET: ${FBMCP_ASSIST_CLIENT_SECRET:-fbmcp-assist-dev-secret-change-me}
+      FBMCP_AUTH_SERVICE_SECRET: ${FBMCP_AUTH_SERVICE_SECRET:-fbmcp-auth-dev-secret-change-me}
+      FBMCP_REPORT_SECRET: ${FBMCP_REPORT_SECRET:-fbmcp-report-dev-secret-change-me}
+      FBMCP_ML_SECRET: ${FBMCP_ML_SECRET:-fbmcp-ml-dev-secret-change-me}
       FBMCP_AUDIT_KEY: ${FBMCP_AUDIT_KEY:-docker-dev-audit-key-change-me-in-production-0123456789}
       FBMCPC_DB_PASSWORD: ${FBMCPC_DB_PASSWORD:-fbmcpc_app}
+      FBMCP_CRUD_DB_PASSWORD: ${FBMCP_CRUD_DB_PASSWORD:-fbmcp_crud_app}
       DAPH_URL: ${DAPH_URL:-}
       KEYCLOAK_URL: ${KEYCLOAK_URL:-}
       FBMCPC_URL: ${FBMCPC_URL:-}
       FBMCP_QUERY_URL: ${FBMCP_QUERY_URL:-}
       FBMCP_ADMIN_URL: ${FBMCP_ADMIN_URL:-}
       FBMCP_ASSIST_URL: ${FBMCP_ASSIST_URL:-}
-      KEYCLOAK_PROXY_HEADERS: ${KEYCLOAK_PROXY_HEADERS:-}
+      FBMCP_CRUD_URL: ${FBMCP_CRUD_URL:-}
+      FBMCP_INCIDENTS_URL: ${FBMCP_INCIDENTS_URL:-}
+      FBMCP_HOUSES_URL: ${FBMCP_HOUSES_URL:-}
+      FBMCP_AUTH_URL: ${FBMCP_AUTH_URL:-}
     volumes:
       - ./preflight/check.sh:/check.sh:ro
 
@@ -73,6 +76,9 @@ services:
       - shared_buffers=${POSTGRES_SHARED_BUFFERS:-2GB}
       - -c
       - max_wal_size=${POSTGRES_MAX_WAL_SIZE:-48GB}
+      # One table part per month of data, about 9 locks each. The default (64) is enough for about 60 years.
+      - -c
+      - max_locks_per_transaction=${POSTGRES_MAX_LOCKS:-512}
       - -c
       - checkpoint_completion_target=0.9
       - -c
@@ -135,106 +141,6 @@ services:
       postgres:
         condition: service_healthy
 
-  # Keycloak's own PostgreSQL, on the kcdata network only: a fault in fbmcp-c's database cannot reach users,
-  # passwords and sessions, and the reverse.
-  keycloak-postgres:
-    <<: *postgres-caps
-    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-    networks: [kcdata]
-    mem_limit: ${KEYCLOAK_POSTGRES_MEMORY:-512m}
-    environment:
-      POSTGRES_USER: ${KEYCLOAK_DB_USER:-keycloak}
-      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
-      POSTGRES_DB: keycloak
-    volumes:
-      - kcdata:/var/lib/postgresql/data
-    depends_on:
-      preflight:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${KEYCLOAK_DB_USER:-keycloak} -d keycloak"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
-  keycloak:
-    <<: *hardened
-    networks: [kcdata, app, edge]
-    mem_limit: ${KEYCLOAK_MEMORY:-1536m}
-    # 26.2+ has standard token exchange (RFC 8693), which fbmcp-query uses to call fbmcp-c as the signed-in user.
-    image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
-    # Installs daph's sign-in theme with the BRAND_* settings, then runs kc.sh with the command below.
-    entrypoint: ["/opt/keycloak/daph-entrypoint.sh"]
-    # Production mode, with its data in PostgreSQL (database keycloak). The realm is imported from fbmcp-realm.json
-    # only when it does not exist yet; keycloak-sync applies the settings from .env after that.
-    command: ["start", "--import-realm"]
-    environment:
-      <<: *brand
-      # Creates Keycloak's admin user on the first start only. Later, change the password in the admin console.
-      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://keycloak-postgres:5432/keycloak
-      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:-keycloak}
-      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
-      # One Keycloak on one host: no cluster.
-      KC_CACHE: local
-      # Plain HTTP inside the compose network and on localhost; HTTPS comes from the proxy in front.
-      KC_HTTP_ENABLED: "true"
-      KC_HOSTNAME: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}
-      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
-      # The proxy blocks /admin, so the admin console is served on the host's port only (keycloak-sync points the
-      # master realm there too).
-      KC_HOSTNAME_ADMIN: http://localhost:${KEYCLOAK_PORT:-8080}
-      KC_HEALTH_ENABLED: "true"
-      # xforwarded behind the proxy profile, so Keycloak sees the browser's address and https. Empty: not set.
-      KC_PROXY_HEADERS: ${KEYCLOAK_PROXY_HEADERS:-}
-      # For the placeholders in fbmcp-realm.json, read on the first import.
-      DAPH_URL: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
-      FBMCP_MCP_CLIENT_SECRET: ${FBMCP_MCP_CLIENT_SECRET:-fbmcp-mcp-dev-secret-change-me}
-      FBMCP_ADMIN_CLIENT_SECRET: ${FBMCP_ADMIN_CLIENT_SECRET:-fbmcp-admin-dev-secret-change-me}
-      FBMCP_ASSIST_CLIENT_SECRET: ${FBMCP_ASSIST_CLIENT_SECRET:-fbmcp-assist-dev-secret-change-me}
-    ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${KEYCLOAK_PORT:-8080}:8080"
-    volumes:
-      - ./keycloak/fbmcp-realm.json:/opt/keycloak/data/import/fbmcp-realm.json:ro
-      - ./keycloak/theme/daph:/opt/keycloak/daph-theme:ro
-      - ./keycloak/entrypoint.sh:/opt/keycloak/daph-entrypoint.sh:ro
-      - ./brand:/brand:ro
-    depends_on:
-      keycloak-postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-      # start rebuilds Keycloak for PostgreSQL on every start, which takes longer than start-dev.
-      start_period: 60s
-
-  # Applies the realm settings from .env (DAPH_URL, the FBMCP_*_CLIENT_SECRET values) to the running Keycloak with
-  # kcadm, then exits (keycloak/sync-realm.sh). Nothing waits for it: if it fails, the stack still starts and
-  # `docker compose logs keycloak-sync` says why.
-  keycloak-sync:
-    <<: *hardened
-    image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
-    networks: [app]
-    mem_limit: 512m
-    entrypoint: ["/bin/bash", "/opt/keycloak/sync-realm.sh"]
-    environment:
-      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KEYCLOAK_PORT: ${KEYCLOAK_PORT:-8080}
-      DAPH_URL: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
-      FBMCP_MCP_CLIENT_SECRET: ${FBMCP_MCP_CLIENT_SECRET:-fbmcp-mcp-dev-secret-change-me}
-      FBMCP_ADMIN_CLIENT_SECRET: ${FBMCP_ADMIN_CLIENT_SECRET:-fbmcp-admin-dev-secret-change-me}
-      FBMCP_ASSIST_CLIENT_SECRET: ${FBMCP_ASSIST_CLIENT_SECRET:-fbmcp-assist-dev-secret-change-me}
-    volumes:
-      - ./keycloak/sync-realm.sh:/opt/keycloak/sync-realm.sh:ro
-    depends_on:
-      keycloak:
-        condition: service_healthy
-
   fbmcp-c:
     <<: *hardened
     networks: [data, app, edge]
@@ -249,33 +155,45 @@ services:
       # The workflow sandbox's fbmcp-w comes from the fbmcp-w image built here.
       additional_contexts:
         fbmcp_w: service:fbmcp-w
+        fbmcp_a: ../fbmcp-a
     environment:
       ASPNETCORE_URLS: http://+:5080
       # Only the proxy's X-Forwarded-For is believed, so the security log shows the real client address.
       ForwardedHeaders__KnownProxies__0: ${PROXY_ADDRESS:-172.30.80.10}
       ConnectionStrings__Database: Host=postgres;Port=5432;Database=${POSTGRES_DB:-fbmcpc};Username=${FBMCPC_DB_USER:-fbmcpc_app};Password=${FBMCPC_DB_PASSWORD:-fbmcpc_app};WriteBufferSize=262144
       Database__MigrateOnStartup: "true"
-      Keycloak__Authority: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
-      Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
-      Keycloak__Audience: fbmcp-c
-      Keycloak__ClientId: fbmcp-c
-      Keycloak__RequireHttpsMetadata: "false"
+      # Portal users' tokens and roles are checked by fbmcp-a, never by fbmcp-c itself.
+      Auth__ServiceUrl: ${FBMCP_AUTH_SERVICE_URL:-${FBMCP_AUTH_URL:-https://auth.example.com}}
+      Auth__ServiceSecret: ${FBMCP_AUTH_SERVICE_SECRET:-fbmcp-auth-dev-secret-change-me}
+      Auth__Audience: fbmcp-c
       Cors__Origins__0: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
+      Cors__Origins__1: ${OEM_CORS_ORIGIN:-}
       Ingest__Writers: ${FBMCPC_INGEST_WRITERS:-4}
       License__Dir: /licenses
       # The workflow sandbox (daph: /sandbox): fbmcp-w in the image, with the fbmcp-w, fbme, fbmp and
       # fbmdr licenses from /licenses.
       Sandbox__Enabled: ${FBMCPC_SANDBOX:-true}
+      # Automatic reports. fbmcp-assist adds an AI summary when AI mode is on; without it the reports are still made.
+      AutoReports__Enabled: ${FBMCPC_AUTO_REPORTS:-true}
+      Assist__BaseUrl: http://fbmcp-assist:5100
+      Assist__Secret: ${FBMCP_REPORT_SECRET:-fbmcp-report-dev-secret-change-me}
+      # Optional core ML engine (../fbmcp-ml). Empty Ml__BaseUrl leaves ML endpoints disabled.
+      Ml__BaseUrl: ${FBMCP_ML_BASE_URL:-http://fbmcp-ml:5250}
+      Ml__Secret: ${FBMCP_ML_SECRET:-fbmcp-ml-dev-secret-change-me}
+      # Server-side alerting: deep-links, encrypted channel key store, and auto-incidents when monitoring incidents API is active.
+      Alerts__PortalBaseUrl: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
+      Alerts__AlertLinkTemplate: ${HEADLESS_ALERT_LINK_TEMPLATE:-}
+      Alerts__IncidentsBaseUrl: ${FBMCP_INCIDENTS_URL:+http://fbmcp-crud-monitoring:5130}
+      Alerts__KeysDir: /keys
     volumes:
       - ./licenses:/licenses:ro
+      - alerts_keys:/keys
     cpus: ${FBMCPC_CPUS:-1.0}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${FBMCPC_PORT:-5080}:5080"
     depends_on:
       fbmcpc-db:
         condition: service_completed_successfully
-      keycloak:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5080/health/ready"]
       interval: 5s
@@ -302,6 +220,13 @@ services:
       KEYCLOAK_AUTHORITY: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
       KEYCLOAK_CLIENT_ID: fbmcp-portal
       ASSIST_URL: ${FBMCP_ASSIST_URL:-http://localhost:${FBMCP_ASSIST_PORT:-5100}}
+      AUTH_URL: ${FBMCP_AUTH_URL:-https://auth.example.com}
+      # Set only for a portal that is for the user's own houses: Home and the menu are then about them.
+      CRUD_URL: ${FBMCP_CRUD_URL:-}
+      # Channex's page, where an owner links Airbnb or Booking.com, opens inside daph. Empty without a key: no such page.
+      CHANNEX_URL: ${CHANNEX_API_KEY:+${CHANNEX_BASE_URL:-https://staging.channex.io/api/v1/}}
+      # Opt-in Monitoring incident management API. Empty: daph shows no Incident management.
+      INCIDENTS_URL: ${FBMCP_INCIDENTS_URL:-}
       <<: *brand
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${DAPH_PORT:-4200}:8080"
@@ -318,6 +243,142 @@ services:
       timeout: 5s
       retries: 10
 
+  # Creates the real-estate API's database and its own role (postgres/create-db.sql) on the shared PostgreSQL, then
+  # exits. Like fbmcpc-db, it changes nothing that is already there except the role's password.
+  fbmcp-crud-db:
+    <<: *hardened
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    networks: [data]
+    read_only: true
+    mem_limit: 128m
+    entrypoint: ["psql"]
+    command:
+      - --host=postgres
+      - --username=${POSTGRES_USER:-fbmcpc}
+      - --dbname=${POSTGRES_DB:-fbmcpc}
+      - --set=ON_ERROR_STOP=1
+      - --set=app_user=${FBMCP_CRUD_DB_USER:-fbmcp_crud_app}
+      - --set=app_password=${FBMCP_CRUD_DB_PASSWORD:-fbmcp_crud_app}
+      - --set=db=fbmcp_crud_real_estate
+      - --file=/sql/create-db.sql
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-fbmcpc}
+    volumes:
+      - ./postgres/create-db.sql:/sql/create-db.sql:ro
+      - ./postgres/app-role.sql:/sql/app-role.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # A user's own houses, bookings, maintenance and money (../fbmcp-crud/real-estate). daph's "My houses" calls it
+  # with the user's token, for the audience fbmcp-crud; fbmcp-a checks it.
+  fbmcp-crud-real-estate:
+    <<: *hardened
+    networks: [data, app, edge]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    mem_limit: ${FBMCP_CRUD_MEMORY:-512m}
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-crud-real-estate:${FBMCP_VERSION:-dev}
+    build:
+      context: ../fbmcp-crud
+      dockerfile: ../fbmcp-docker/fbmcp-crud/Dockerfile
+      args:
+        VERTICAL: real-estate
+        PROJECT: Fbmcp.Crud.RealEstate.Api
+      additional_contexts:
+        fbmcp_a: ../fbmcp-a
+    environment:
+      ASPNETCORE_URLS: http://+:5130
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=fbmcp_crud_real_estate;Username=${FBMCP_CRUD_DB_USER:-fbmcp_crud_app};Password=${FBMCP_CRUD_DB_PASSWORD:-fbmcp_crud_app}
+      Database__MigrateOnStartup: "true"
+      Auth__ServiceUrl: ${FBMCP_AUTH_SERVICE_URL:-${FBMCP_AUTH_URL:-https://auth.example.com}}
+      Auth__ServiceSecret: ${FBMCP_AUTH_SERVICE_SECRET:-fbmcp-auth-dev-secret-change-me}
+      Auth__Audience: fbmcp-crud
+      Cors__Origins__0: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
+      Cors__Origins__1: ${OEM_CORS_ORIGIN:-}
+      # Booking platforms, through Channex (CONFIGURATION.md, Booking platforms). Without a key nothing is connected.
+      Channex__BaseUrl: ${CHANNEX_BASE_URL:-https://staging.channex.io/api/v1/}
+      Channex__ApiKey: ${CHANNEX_API_KEY:-}
+      Channex__WebhookSecret: ${CHANNEX_WEBHOOK_SECRET:-}
+    cpus: ${FBMCP_CRUD_CPUS:-0.5}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${FBMCP_CRUD_PORT:-5130}:5130"
+    depends_on:
+      fbmcp-crud-db:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5130/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Creates the monitoring incidents API's database on the shared PostgreSQL, then exits.
+  fbmcp-crud-monitoring-db:
+    <<: *hardened
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    networks: [data]
+    read_only: true
+    mem_limit: 128m
+    entrypoint: ["psql"]
+    command:
+      - --host=postgres
+      - --username=${POSTGRES_USER:-fbmcpc}
+      - --dbname=${POSTGRES_DB:-fbmcpc}
+      - --set=ON_ERROR_STOP=1
+      - --set=app_user=${FBMCP_CRUD_DB_USER:-fbmcp_crud_app}
+      - --set=app_password=${FBMCP_CRUD_DB_PASSWORD:-fbmcp_crud_app}
+      - --set=db=fbmcp_crud_monitoring
+      - --file=/sql/create-db.sql
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-fbmcpc}
+    volumes:
+      - ./postgres/create-db.sql:/sql/create-db.sql:ro
+      - ./postgres/app-role.sql:/sql/app-role.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Opt-in Monitoring incident management API with pluggable Jira / webhook bridges (../fbmcp-crud/monitoring).
+  fbmcp-crud-monitoring:
+    <<: *hardened
+    networks: [data, app, edge]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    mem_limit: ${FBMCP_CRUD_MEMORY:-512m}
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-crud-monitoring:${FBMCP_VERSION:-dev}
+    build:
+      context: ../fbmcp-crud
+      dockerfile: ../fbmcp-docker/fbmcp-crud/Dockerfile
+      args:
+        VERTICAL: monitoring
+        PROJECT: Fbmcp.Crud.Monitoring.Api
+      additional_contexts:
+        fbmcp_a: ../fbmcp-a
+    environment:
+      ASPNETCORE_URLS: http://+:5130
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=fbmcp_crud_monitoring;Username=${FBMCP_CRUD_DB_USER:-fbmcp_crud_app};Password=${FBMCP_CRUD_DB_PASSWORD:-fbmcp_crud_app}
+      Database__MigrateOnStartup: "true"
+      Auth__ServiceUrl: ${FBMCP_AUTH_SERVICE_URL:-${FBMCP_AUTH_URL:-https://auth.example.com}}
+      Auth__ServiceSecret: ${FBMCP_AUTH_SERVICE_SECRET:-fbmcp-auth-dev-secret-change-me}
+      Auth__Audience: fbmcp-crud
+      Cors__Origins__0: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
+      Cors__Origins__1: ${OEM_CORS_ORIGIN:-}
+      Incidents__PortalBaseUrl: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
+      Incidents__KeysDir: /keys
+    volumes:
+      - incidents_keys:/keys
+    cpus: ${FBMCP_CRUD_CPUS:-0.5}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${FBMCP_INCIDENTS_PORT:-5131}:5130"
+    depends_on:
+      fbmcp-crud-monitoring-db:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5130/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   # The MCP server beside fbmcp-c. It keeps no data: every answer is read from fbmcp-c's operator API, as the
   # signed-in user (Keycloak token exchange). See ../fbmcp-ai/mcp/fbmcp-query/README.md.
   fbmcp-query:
@@ -330,19 +391,19 @@ services:
     build:
       context: ../fbmcp-ai/mcp/fbmcp-query
       dockerfile: ../../../fbmcp-docker/fbmcp-query/Dockerfile
-      # StartupIntegrity.cs, which every fbmcp-ai service compiles in (fbmcp-ai/shared).
+      # StartupIntegrity.cs, and fbmcp-a's client library.
       additional_contexts:
         fbmcp_ai_shared: ../fbmcp-ai/shared
+        fbmcp_a: ../fbmcp-a
     environment:
       Urls: http://+:5090
       FbmcpC__BaseUrl: http://fbmcp-c:5080
+      Auth__ServiceUrl: ${FBMCP_AUTH_SERVICE_URL:-${FBMCP_AUTH_URL:-https://auth.example.com}}
+      Auth__ServiceSecret: ${FBMCP_AUTH_SERVICE_SECRET:-fbmcp-auth-dev-secret-change-me}
+      Auth__Audience: fbmcp-mcp
+      # Only names the realm MCP clients sign in to (the protected resource metadata).
       Keycloak__Authority: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
-      Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
-      Keycloak__TokenEndpoint: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
-      Keycloak__RequireHttpsMetadata: "false"
       Keycloak__ClientId: fbmcp-mcp
-      Keycloak__ClientSecret: ${FBMCP_MCP_CLIENT_SECRET:-fbmcp-mcp-dev-secret-change-me}
-      Keycloak__TargetAudience: fbmcp-c
       Mcp__PublicUrl: ${FBMCP_QUERY_URL:-http://localhost:${FBMCP_QUERY_PORT:-5090}}/mcp
       Mcp__PortalUrl: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
     cpus: ${FBMCP_QUERY_CPUS:-0.5}
@@ -370,19 +431,19 @@ services:
     build:
       context: ../fbmcp-ai/mcp/fbmcp-admin
       dockerfile: ../../../fbmcp-docker/fbmcp-admin/Dockerfile
-      # StartupIntegrity.cs, which every fbmcp-ai service compiles in (fbmcp-ai/shared).
+      # StartupIntegrity.cs, and fbmcp-a's client library.
       additional_contexts:
         fbmcp_ai_shared: ../fbmcp-ai/shared
+        fbmcp_a: ../fbmcp-a
     environment:
       Urls: http://+:5110
       FbmcpC__BaseUrl: http://fbmcp-c:5080
       Assist__BaseUrl: http://fbmcp-assist:5100
+      Auth__ServiceUrl: ${FBMCP_AUTH_SERVICE_URL:-${FBMCP_AUTH_URL:-https://auth.example.com}}
+      Auth__ServiceSecret: ${FBMCP_AUTH_SERVICE_SECRET:-fbmcp-auth-dev-secret-change-me}
+      Auth__Audience: fbmcp-admin
+      # Only names the realm MCP clients sign in to (the protected resource metadata).
       Keycloak__Authority: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
-      Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
-      Keycloak__TokenEndpoint: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
-      Keycloak__RequireHttpsMetadata: "false"
-      Keycloak__ClientId: fbmcp-admin
-      Keycloak__ClientSecret: ${FBMCP_ADMIN_CLIENT_SECRET:-fbmcp-admin-dev-secret-change-me}
       Mcp__PublicUrl: ${FBMCP_ADMIN_URL:-http://localhost:${FBMCP_ADMIN_PORT:-5110}}/mcp
     cpus: ${FBMCP_ADMIN_CPUS:-0.25}
     ports:
@@ -392,6 +453,45 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5110/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # The real-estate domain's MCP server: a user's own houses, read from fbmcp-crud as the signed-in user (token
+  # exchange for fbmcp-crud). Read-only. See ../fbmcp-ai/domains/real-estate/mcp/fbmcp-houses-mcp/README.md.
+  fbmcp-houses-mcp:
+    <<: *hardened
+    networks: [app, edge]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    mem_limit: ${FBMCP_HOUSES_MEMORY:-256m}
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-houses-mcp:${FBMCP_VERSION:-dev}
+    build:
+      context: ../fbmcp-ai/domains/real-estate/mcp/fbmcp-houses-mcp
+      dockerfile: ../../../../../fbmcp-docker/fbmcp-houses-mcp/Dockerfile
+      # StartupIntegrity.cs, and fbmcp-a's client library.
+      additional_contexts:
+        fbmcp_ai_shared: ../fbmcp-ai/shared
+        fbmcp_a: ../fbmcp-a
+    environment:
+      Urls: http://+:5140
+      Crud__BaseUrl: http://fbmcp-crud-real-estate:5130
+      Crud__Audience: fbmcp-crud
+      Auth__ServiceUrl: ${FBMCP_AUTH_SERVICE_URL:-${FBMCP_AUTH_URL:-https://auth.example.com}}
+      Auth__ServiceSecret: ${FBMCP_AUTH_SERVICE_SECRET:-fbmcp-auth-dev-secret-change-me}
+      Auth__Audience: fbmcp-mcp
+      # Only names the realm MCP clients sign in to (the protected resource metadata).
+      Keycloak__Authority: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
+      Keycloak__ClientId: fbmcp-mcp
+      Mcp__PublicUrl: ${FBMCP_HOUSES_URL:-http://localhost:${FBMCP_HOUSES_PORT:-5140}}/mcp
+    cpus: ${FBMCP_HOUSES_CPUS:-0.25}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${FBMCP_HOUSES_PORT:-5140}:5140"
+    depends_on:
+      fbmcp-crud-real-estate:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5140/health"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -409,19 +509,22 @@ services:
     build:
       context: ../fbmcp-ai/assist/fbmcp-assist
       dockerfile: ../../../fbmcp-docker/fbmcp-assist/Dockerfile
-      # StartupIntegrity.cs, which every fbmcp-ai service compiles in (fbmcp-ai/shared).
+      # StartupIntegrity.cs, fbmcp-a's client library, and the domain packs (each domain's words for the chat).
       additional_contexts:
         fbmcp_ai_shared: ../fbmcp-ai/shared
+        fbmcp_a: ../fbmcp-a
+        fbmcp_ai_domains: ../fbmcp-ai/domains
     environment:
       Urls: http://+:5100
       FbmcpC__BaseUrl: http://fbmcp-c:5080
       Query__McpUrl: http://fbmcp-query:5090/mcp
-      Keycloak__Authority: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}/realms/fbmcp
-      Keycloak__MetadataAddress: http://keycloak:8080/realms/fbmcp/.well-known/openid-configuration
-      Keycloak__TokenEndpoint: http://keycloak:8080/realms/fbmcp/protocol/openid-connect/token
-      Keycloak__RequireHttpsMetadata: "false"
-      Keycloak__ClientId: fbmcp-assist
-      Keycloak__ClientSecret: ${FBMCP_ASSIST_CLIENT_SECRET:-fbmcp-assist-dev-secret-change-me}
+      # The user's own houses, in a portal that has them (FBMCP_CRUD_URL). Empty: the assistant answers no questions about houses.
+      Query__HousesMcpUrl: ${FBMCP_CRUD_URL:+http://fbmcp-houses-mcp:5140/mcp}
+      Auth__ServiceUrl: ${FBMCP_AUTH_SERVICE_URL:-${FBMCP_AUTH_URL:-https://auth.example.com}}
+      Auth__ServiceSecret: ${FBMCP_AUTH_SERVICE_SECRET:-fbmcp-auth-dev-secret-change-me}
+      Auth__Audience: fbmcp-assist
+      # fbmcp-c sends this to ask for a report's AI summary (/internal/v1/report-summary).
+      Internal__Secret: ${FBMCP_REPORT_SECRET:-fbmcp-report-dev-secret-change-me}
       # AI mode is off until a model is set up: here (LLM_BASE_URL + LLM_MODEL for a local server, or
       # LLM_PROVIDER=anthropic and ANTHROPIC_API_KEY for Claude), or by an admin in daph (Settings > AI model).
       Llm__Provider: ${LLM_PROVIDER:-openai}
@@ -429,10 +532,12 @@ services:
       Llm__Model: ${LLM_MODEL:-}
       Llm__ApiKey: ${LLM_API_KEY:-}
       Llm__AllowedHosts: ${LLM_ALLOWED_HOSTS:-host.docker.internal}
-      # Answers are at most a few sentences; the cap stops a small model that starts repeating itself.
-      Llm__MaxOutputTokens: ${LLM_MAX_OUTPUT_TOKENS:-1024}
+      # A model that thinks first spends part of the cap before it writes; the cap also stops a model that repeats itself.
+      Llm__MaxOutputTokens: ${LLM_MAX_OUTPUT_TOKENS:-12000}
+      Llm__Timeout: ${LLM_TIMEOUT:-00:10:00}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       Cors__Origins__0: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
+      Cors__Origins__1: ${OEM_CORS_ORIGIN:-}
     # Model settings an admin changes in daph (Settings > AI model), and whether AI mode was switched off there.
     # They win over the Llm__* settings above.
     volumes:
@@ -447,6 +552,31 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5100/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Core domain-agnostic classical ML engine (../fbmcp-ml). Internal only on the app network: only fbmcp-c calls it.
+  fbmcp-ml:
+    <<: *hardened
+    networks: [app]
+    read_only: true
+    tmpfs: ["/tmp:size=128m"]
+    mem_limit: ${FBMCP_ML_MEMORY:-1g}
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-ml:${FBMCP_VERSION:-dev}
+    build:
+      context: ../fbmcp-ml
+      dockerfile: Dockerfile
+    environment:
+      FBMCP_ML_HOST: 0.0.0.0
+      FBMCP_ML_PORT: 5250
+      FBMCP_ML_MODELS_DIR: /app/data/models
+      FBMCP_ML_API_TOKEN: ${FBMCP_ML_SECRET:-fbmcp-ml-dev-secret-change-me}
+    volumes:
+      - ml_data:/app/data
+    cpus: ${FBMCP_ML_CPUS:-1.0}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5250/healthz')"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -466,20 +596,35 @@ services:
       additional_contexts:
         fbme: ../fbme
         fbmp: ../fbmp
+        fbma: ../fbma
+        fbmq: ../fbmq
         fbmdr: ../fbmdr
+        plugs: ../fbmcp-plugs
         docker_cfg: ./fbmcp-w
     # Share fbmcp-c's network namespace so http://127.0.0.1:5080 is loopback (required by fbmcp-w's
     # non-TLS safety rule).
     network_mode: "service:fbmcp-c"
     environment:
       FBMCP_INSTANCE_ID: ${FBMCP_INSTANCE_ID:-docker-agent-01}
-      FBMCP_WORKFLOWS: ${FBMCP_WORKFLOWS:-always-on-ueh-exceptions,always-on-other-exceptions,always-on-errors,always-on-warnings,always-on-reboots,always-on-xfs-dispense-errors,always-on-xfs-deposit-errors}
+      FBMCP_WORKFLOWS: ${FBMCP_WORKFLOWS:-unhandled-exceptions,exceptions,errors,warnings,reboots,dispense-errors,deposit-errors}
       FBMCP_AUDIT_KEY: ${FBMCP_AUDIT_KEY:-docker-dev-audit-key-change-me-in-production-0123456789}
       FBMCP_API_TOKEN: ${FBMCP_API_TOKEN:-}
       FBMCP_API_URL: http://127.0.0.1:5080
       # The agent sizes its thread pools and paces itself to its quota, so the kernel rarely has to throttle it.
       FBMCP_CPU_CORES: ${FBMCP_CPUS:-5.5}
       FBMCP_SEGMENT_WINDOW: ${FBMCP_SEGMENT_WINDOW:-16}
+      # What workflows may read besides archives (CONFIGURATION.md, Sources). Empty: no API and no database server.
+      FBMCP_API_HOSTS: ${FBMCP_API_HOSTS:-}
+      FBMCP_HTTP_API_HOSTS: ${FBMCP_HTTP_API_HOSTS:-}
+      FBMCP_DB_HOSTS: ${FBMCP_DB_HOSTS:-}
+      FBMCP_ALLOWED_ENV: ${FBMCP_ALLOWED_ENV:-}
+      # The plugs workflows may use, by name (CONFIGURATION.md, Plugs). Empty: none.
+      FBMCP_PLUGS: ${FBMCP_PLUGS:-}
+    # The sources' passwords and tokens, NAME=value. Only the agent gets them; FBMCP_ALLOWED_ENV names the ones
+    # workflows may use.
+    env_file:
+      - path: ./sources.env
+        required: false
     cpus: ${FBMCP_CPUS:-5.5}
     volumes:
       - agent_data:/data
@@ -507,9 +652,15 @@ services:
       DAPH_URL: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
       FBMCPC_URL: ${FBMCPC_URL:-http://localhost:${FBMCPC_PORT:-5080}}
       KEYCLOAK_URL: ${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}
+      KEYCLOAK_UPSTREAM: ${KEYCLOAK_UPSTREAM:-http://127.0.0.1:${KEYCLOAK_PORT:-8080}}
+      FBMCP_AUTH_URL: ${FBMCP_AUTH_URL:-https://auth.example.com}
+      FBMCP_AUTH_UPSTREAM: ${FBMCP_AUTH_UPSTREAM:-http://127.0.0.1:${FBMCP_AUTH_PORT:-5120}}
       FBMCP_QUERY_URL: ${FBMCP_QUERY_URL:-http://localhost:${FBMCP_QUERY_PORT:-5090}}
       FBMCP_ADMIN_URL: ${FBMCP_ADMIN_URL:-http://localhost:${FBMCP_ADMIN_PORT:-5110}}
       FBMCP_ASSIST_URL: ${FBMCP_ASSIST_URL:-http://localhost:${FBMCP_ASSIST_PORT:-5100}}
+      FBMCP_CRUD_URL: ${FBMCP_CRUD_URL:-http://localhost:${FBMCP_CRUD_PORT:-5130}}
+      FBMCP_INCIDENTS_URL: ${FBMCP_INCIDENTS_URL:-http://localhost:${FBMCP_INCIDENTS_PORT:-5131}}
+      FBMCP_HOUSES_URL: ${FBMCP_HOUSES_URL:-http://localhost:${FBMCP_HOUSES_PORT:-5140}}
     ports:
       - "80:80"
       - "443:443"
@@ -520,14 +671,16 @@ services:
       - caddy_config:/config
     depends_on:
       - daph
-      - keycloak
       - fbmcp-c
       - fbmcp-query
       - fbmcp-admin
       - fbmcp-assist
+      - fbmcp-crud-real-estate
+      - fbmcp-crud-monitoring
+      - fbmcp-houses-mcp
 
-# edge: what browsers and MCP clients reach (through the proxy). app: the services' calls to each other and to
-# Keycloak. data and kcdata: each database, with no way out of the host.
+# edge: what browsers and MCP clients reach (through the proxy). app: the services' calls to each other.
+# data: fbmcp-c's database, with no way out of the host. Keycloak and its database are in docker-compose.auth.yml.
 networks:
   # A fixed subnet, so the proxy has a fixed address that fbmcp-c trusts for X-Forwarded-For (PROXY_ADDRESS).
   edge:
@@ -537,14 +690,14 @@ networks:
   app: {}
   data:
     internal: true
-  kcdata:
-    internal: true
 
 volumes:
   pgdata:
-  kcdata:
   agent_data:
   assist_data:
+  ml_data:
+  alerts_keys:
+  incidents_keys:
   caddy_data:
   caddy_config:
 

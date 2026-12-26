@@ -12,10 +12,12 @@
 #     session and token lifetimes, login and admin events, and a one-time password for every user;
 #   - the redirect URIs and web origins of the client fbmcp-portal, from DAPH_URL;
 #   - no password grant (ROPC) on the public clients fbmcp-portal and fbmcp-mcp-client;
-#   - the secrets of the clients fbmcp-mcp, fbmcp-admin and fbmcp-assist, from FBMCP_*_CLIENT_SECRET;
-#   - the optional client scope fbmcp-admin of fbmcp-mcp-client (the fbmcp-admin audience and the fbmcp-c roles).
-#   - the master realm's frontend URL, http://localhost:KEYCLOAK_PORT, so the admin console signs in on the host's
-#     port and never through the proxy (which blocks /admin and the master realm).
+#   - the client fbmcp-crud and the fbmcp-crud audience on fbmcp-portal's tokens (the fbmcp-crud APIs);
+#   - the fbmcp-a client, its secret, its fbmcp roles, and the users' role assignments copied from fbmcp-c to it
+#     (roles moved to fbmcp-a when the Keycloak integration was split out of fbmcp-c);
+#   - the optional client scope fbmcp-admin of fbmcp-mcp-client (the fbmcp-admin audience and the fbmcp-a roles).
+#   - the master realm's frontend URL (KEYCLOAK_ADMIN_URL, default http://localhost:KEYCLOAK_PORT), so the admin
+#     console signs in directly and never through the proxy (which blocks /admin and the master realm).
 set -euo pipefail
 
 KCADM=/opt/keycloak/bin/kcadm.sh
@@ -77,20 +79,153 @@ kc update "authentication/required-actions/CONFIGURE_TOTP" -r "$REALM" -s enable
 echo "keycloak-sync: realm security settings applied"
 
 # ---- clients
+# Every portal that signs in through this client: DAPH_URL plus each URL in PORTAL_URLS (comma-separated).
+# Each stack has its own portal host, so the list must include all of them. Without it, a sign-in from
+# another stack fails with "Invalid parameter: redirect_uri".
+portal_urls="$DAPH_URL"
+if [ -n "${PORTAL_URLS:-}" ]; then
+  portal_urls="$portal_urls,$PORTAL_URLS"
+fi
+redirects=""
+origins=""
+IFS=',' read -r -a portal_list <<< "$portal_urls"
+for url in "${portal_list[@]}"; do
+  url="${url// /}"
+  [ -n "$url" ] || continue
+  redirects="${redirects:+$redirects,}$(json "$url/*")"
+  origins="${origins:+$origins,}$(json "$url")"
+done
+
 portal="$(required_client_id fbmcp-portal)"
 kc update "clients/$portal" -r "$REALM" \
-  -s "redirectUris=[$(json "$DAPH_URL/*")]" \
-  -s "webOrigins=[$(json "$DAPH_URL")]" \
+  -s "redirectUris=[$redirects]" \
+  -s "webOrigins=[$origins]" \
   -s directAccessGrantsEnabled=false
-echo "keycloak-sync: fbmcp-portal accepts $DAPH_URL"
+echo "keycloak-sync: fbmcp-portal accepts $portal_urls"
 
 kc update "clients/$(required_client_id fbmcp-mcp-client)" -r "$REALM" -s directAccessGrantsEnabled=false
 
-for pair in "fbmcp-mcp:$FBMCP_MCP_CLIENT_SECRET" "fbmcp-admin:$FBMCP_ADMIN_CLIENT_SECRET" \
-  "fbmcp-assist:$FBMCP_ASSIST_CLIENT_SECRET"; do
-  client="${pair%%:*}"
-  kc update "clients/$(required_client_id "$client")" -r "$REALM" -s "secret=$(json "${pair#*:}")"
-  echo "keycloak-sync: $client secret set from .env"
+# The fbmcp-crud APIs (a user's own houses): a bearer-only client for their audience, and that audience on the
+# portal's tokens, so daph's token is good for them too. Added when missing; running this again changes nothing.
+if [ -z "$(client_id fbmcp-crud)" ]; then
+  kc create clients -r "$REALM" -f - >/dev/null <<'JSON'
+{
+  "clientId": "fbmcp-crud",
+  "name": "fbmcp-crud APIs",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "publicClient": false,
+  "bearerOnly": true,
+  "standardFlowEnabled": false,
+  "directAccessGrantsEnabled": false
+}
+JSON
+  echo "keycloak-sync: created the client fbmcp-crud"
+fi
+if ! kc get "clients/$portal/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes | grep -qxF fbmcp-crud-audience; then
+  kc create "clients/$portal/protocol-mappers/models" -r "$REALM" -f - >/dev/null <<'JSON'
+{
+  "name": "fbmcp-crud-audience",
+  "protocol": "openid-connect",
+  "protocolMapper": "oidc-audience-mapper",
+  "config": { "included.client.audience": "fbmcp-crud", "id.token.claim": "false", "access.token.claim": "true" }
+}
+JSON
+  echo "keycloak-sync: the portal's tokens carry the audience fbmcp-crud"
+fi
+
+# ---- fbmcp-a: the client that owns the fbmcp roles and reads users with its service account.
+auth_client="$(client_id fbmcp-a)"
+if [ -z "$auth_client" ]; then
+  kc create clients -r "$REALM" -f - <<JSON
+{
+  "clientId": "fbmcp-a",
+  "name": "fbmcp-a auth",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "publicClient": false,
+  "clientAuthenticatorType": "client-secret",
+  "secret": $(json "$FBMCP_AUTH_CLIENT_SECRET"),
+  "standardFlowEnabled": false,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": true
+}
+JSON
+  auth_client="$(required_client_id fbmcp-a)"
+  echo "keycloak-sync: created the client fbmcp-a"
+fi
+kc update "clients/$auth_client" -r "$REALM" -s "secret=$(json "$FBMCP_AUTH_CLIENT_SECRET")" -s serviceAccountsEnabled=true
+echo "keycloak-sync: fbmcp-a secret set from .env"
+# Standard token exchange (RFC 8693): fbmcp-a exchanges a user's token for the audience of each service. Keycloak
+# refuses the exchange ("Standard token exchange is not enabled for the requested client") unless this is on.
+kc update "clients/$auth_client" -r "$REALM" -f - <<'JSON'
+{"attributes": {"standard.token.exchange.enabled": "true"}}
+JSON
+echo "keycloak-sync: fbmcp-a may exchange tokens (standard token exchange)"
+# The audiences fbmcp-a may exchange for: Keycloak refuses "Requested audience not available" unless the requesting
+# client's own audience mappers offer it. fbmcp-query (fbmcp-mcp), fbmcp-c, fbmcp-assist and fbmcp-crud (for the
+# real-estate domain's fbmcp-houses-mcp) are the ones asked for, each together with fbmcp-a itself: an exchanged token
+# keeps only the roles of the clients it was asked for, and the fbmcp roles are fbmcp-a's.
+existing_mappers="$(kc get "clients/$auth_client/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes)"
+for aud in fbmcp-mcp fbmcp-c fbmcp-assist fbmcp-crud fbmcp-a; do
+  name="$aud-audience"
+  if grep -qxF "$name" <<< "$existing_mappers"; then
+    continue
+  fi
+  kc create "clients/$auth_client/protocol-mappers/models" -r "$REALM" -f - >/dev/null <<JSON
+{
+  "name": "$name",
+  "protocol": "openid-connect",
+  "protocolMapper": "oidc-audience-mapper",
+  "config": { "included.client.audience": "$aud", "id.token.claim": "false", "access.token.claim": "true" }
+}
+JSON
+  echo "keycloak-sync: fbmcp-a may exchange for the audience $aud"
+done
+
+role_id() { kc get "clients/$1/roles/$2" -r "$REALM" --fields id --format csv --noquotes 2>/dev/null; }
+
+for role in viewer operator admin; do
+  if [ -z "$(role_id "$auth_client" "$role")" ]; then
+    case "$role" in
+      viewer)   desc="Read-only access to portal data" ;;
+      operator) desc="Start/cancel runs and manage workflows" ;;
+      admin)    desc="Manage agents, tokens, audit chains, users and roles" ;;
+    esac
+    kc create "clients/$auth_client/roles" -r "$REALM" -s "name=$role" -s "description=$desc" >/dev/null
+    echo "keycloak-sync: created the role $role on fbmcp-a"
+  fi
+done
+
+# fbmcp-a reads users (and gives roles) with its service account.
+sa="$(kc get "clients/$auth_client/service-account-user" -r "$REALM" --fields id --format csv --noquotes)"
+rm_client="$(required_client_id realm-management)"
+vu="$(role_id "$rm_client" view-users)"
+mu="$(role_id "$rm_client" manage-users)"
+if [ -n "$sa" ] && [ -n "$vu" ] && [ -n "$mu" ]; then
+  kc create "users/$sa/role-mappings/clients/$rm_client" -r "$REALM" -f - >/dev/null <<JSON
+[{"id":"$vu","name":"view-users"},{"id":"$mu","name":"manage-users"}]
+JSON
+  echo "keycloak-sync: fbmcp-a may read users and their roles"
+fi
+
+# Users' roles moved from the fbmcp-c client to fbmcp-a. Copy the assignments; running this again changes nothing.
+fbmcpc="$(required_client_id fbmcp-c)"
+for uid in $(kc get users -r "$REALM" -q max=2000 --fields id --format csv --noquotes 2>/dev/null); do
+  names="$(kc get "users/$uid/role-mappings/clients/$fbmcpc" -r "$REALM" 2>/dev/null | grep -o '"name" *: *"[a-z]*"' | sed 's/.*"\([a-z]*\)"$/\1/' || true)"
+  payload=""
+  for name in $names; do
+    case " viewer operator admin " in
+      *" $name "*) ;;
+      *) continue ;;
+    esac
+    id="$(role_id "$auth_client" "$name")"
+    [ -n "$id" ] && payload="$payload${payload:+,}{\"id\":\"$id\",\"name\":\"$name\"}"
+  done
+  if [ -n "$payload" ]; then
+    printf '[%s]' "$payload" | kc create "users/$uid/role-mappings/clients/$auth_client" -r "$REALM" -f - >/dev/null 2>&1 || true
+  fi
 done
 
 # ---- the optional scope fbmcp-admin: a token for fbmcp-admin only when the MCP client asks for it, with the user's
@@ -114,13 +249,87 @@ if [ -z "$admin_scope" ]; then
 }
 JSON
   admin_scope="$(kc get client-scopes -r "$REALM" --fields id,name --format csv --noquotes | id_named fbmcp-admin)"
-  fbmcpc="$(required_client_id fbmcp-c)"
-  kc get "clients/$fbmcpc/roles" -r "$REALM" | kc create "client-scopes/$admin_scope/scope-mappings/clients/$fbmcpc" -r "$REALM" -f -
+  kc get "clients/$auth_client/roles" -r "$REALM" | kc create "client-scopes/$admin_scope/scope-mappings/clients/$auth_client" -r "$REALM" -f -
   echo "keycloak-sync: created the client scope fbmcp-admin"
 fi
 mcp_client="$(required_client_id fbmcp-mcp-client)"
 kc update "clients/$mcp_client/optional-client-scopes/$admin_scope" -r "$REALM"
+# The MCP clients' tokens carry the user's fbmcp-a roles, which the exchanged tokens keep.
+kc update "clients/$mcp_client" -r "$REALM" -s fullScopeAllowed=true
+# An existing scope keeps its old mapping; add fbmcp-a's roles to it too.
+kc get "clients/$auth_client/roles" -r "$REALM" | kc create "client-scopes/$admin_scope/scope-mappings/clients/$auth_client" -r "$REALM" -f - >/dev/null 2>&1 || true
+
+# ---- optional headless service-account client (client_credentials grant for M2M / CI / MCP / automated triage).
+# Created or updated only when FBMCP_HEADLESS_CLIENT_SECRET is set.
+if [ -n "${FBMCP_HEADLESS_CLIENT_SECRET:-}" ]; then
+  headless_client="$(client_id fbmcp-headless)"
+  if [ -z "$headless_client" ]; then
+    kc create clients -r "$REALM" -f - >/dev/null <<JSON
+{
+  "clientId": "fbmcp-headless",
+  "name": "fbmcp headless service account",
+  "description": "Confidential client using client_credentials for headless monitoring APIs, MCP and CI/CD.",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "publicClient": false,
+  "clientAuthenticatorType": "client-secret",
+  "secret": $(json "$FBMCP_HEADLESS_CLIENT_SECRET"),
+  "standardFlowEnabled": false,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": true,
+  "protocolMappers": [
+    {
+      "name": "fbmcp-c-audience",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "consentRequired": false,
+      "config": { "included.client.audience": "fbmcp-c", "id.token.claim": "false", "access.token.claim": "true" }
+    },
+    {
+      "name": "fbmcp-crud-audience",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "consentRequired": false,
+      "config": { "included.client.audience": "fbmcp-crud", "id.token.claim": "false", "access.token.claim": "true" }
+    },
+    {
+      "name": "fbmcp-mcp-audience",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "consentRequired": false,
+      "config": { "included.client.audience": "fbmcp-mcp", "id.token.claim": "false", "access.token.claim": "true" }
+    },
+    {
+      "name": "fbmcp-admin-audience",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "consentRequired": false,
+      "config": { "included.client.audience": "fbmcp-admin", "id.token.claim": "false", "access.token.claim": "true" }
+    }
+  ]
+}
+JSON
+    headless_client="$(required_client_id fbmcp-headless)"
+    echo "keycloak-sync: created client fbmcp-headless"
+  else
+    kc update "clients/$headless_client" -r "$REALM" \
+      -s "secret=$(json "$FBMCP_HEADLESS_CLIENT_SECRET")" \
+      -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s directAccessGrantsEnabled=false
+  fi
+
+  headless_role="${FBMCP_HEADLESS_ROLE:-operator}"
+  headless_sa="$(kc get "clients/$headless_client/service-account-user" -r "$REALM" --fields id --format csv --noquotes)"
+  headless_rid="$(role_id "$auth_client" "$headless_role")"
+  if [ -n "$headless_sa" ] && [ -n "$headless_rid" ]; then
+    kc create "users/$headless_sa/role-mappings/clients/$auth_client" -r "$REALM" -f - >/dev/null 2>&1 <<JSON || true
+[{"id":"$headless_rid","name":"$headless_role"}]
+JSON
+    echo "keycloak-sync: fbmcp-headless service account has role $headless_role"
+  fi
+fi
 
 # ---- the admin console: sign-in to the master realm on the host's port, not on KEYCLOAK_URL behind the proxy.
-kc update realms/master -s "attributes.frontendUrl=$(json "http://localhost:${KEYCLOAK_PORT:-8080}")"
-echo "keycloak-sync: admin console on http://localhost:${KEYCLOAK_PORT:-8080}/admin"
+admin_url="${KEYCLOAK_ADMIN_URL:-http://localhost:${KEYCLOAK_PORT:-8080}}"
+kc update realms/master -s "attributes.frontendUrl=$(json "$admin_url")"
+echo "keycloak-sync: admin console on $admin_url/admin"

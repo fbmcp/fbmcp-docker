@@ -40,7 +40,7 @@
       }
     ],
     "client": {
-      "fbmcp-c": [
+      "fbmcp-a": [
         {
           "name": "viewer",
           "description": "Read-only access to portal data"
@@ -58,8 +58,73 @@
   },
   "clients": [
     {
+      "clientId": "fbmcp-a",
+      "name": "fbmcp-a auth",
+      "description": "The Keycloak integration: token checks, token exchange, users and roles. It holds the fbmcp roles and reads the realm's users.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${FBMCP_AUTH_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "fbmcp-a-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": { "included.client.audience": "fbmcp-a", "id.token.claim": "false", "access.token.claim": "true" }
+        },
+        {
+          "name": "fbmcp-mcp-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": { "included.client.audience": "fbmcp-mcp", "id.token.claim": "false", "access.token.claim": "true" }
+        },
+        {
+          "name": "fbmcp-c-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": { "included.client.audience": "fbmcp-c", "id.token.claim": "false", "access.token.claim": "true" }
+        },
+        {
+          "name": "fbmcp-assist-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": { "included.client.audience": "fbmcp-assist", "id.token.claim": "false", "access.token.claim": "true" }
+        },
+        {
+          "name": "fbmcp-crud-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": { "included.client.audience": "fbmcp-crud", "id.token.claim": "false", "access.token.claim": "true" }
+        }
+      ]
+    },
+    {
       "clientId": "fbmcp-c",
       "name": "fbmcp-c API",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    },
+    {
+      "clientId": "fbmcp-crud",
+      "name": "fbmcp-crud APIs",
+      "description": "The audience of the portal's tokens for the fbmcp-crud APIs (a user's own houses).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -108,6 +173,17 @@
             "id.token.claim": "false",
             "access.token.claim": "true"
           }
+        },
+        {
+          "name": "fbmcp-crud-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fbmcp-crud",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
         }
       ]
     },
@@ -118,16 +194,11 @@
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "clientAuthenticatorType": "client-secret",
-      "secret": "${FBMCP_MCP_CLIENT_SECRET}",
       "fullScopeAllowed": true,
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "attributes": {
-        "standard.token.exchange.enabled": "true"
-      },
       "protocolMappers": [
         {
           "name": "fbmcp-c-audience",
@@ -149,16 +220,11 @@
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "clientAuthenticatorType": "client-secret",
-      "secret": "${FBMCP_ADMIN_CLIENT_SECRET}",
       "fullScopeAllowed": true,
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "attributes": {
-        "standard.token.exchange.enabled": "true"
-      },
       "protocolMappers": [
         {
           "name": "fbmcp-c-audience",
@@ -191,16 +257,11 @@
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "clientAuthenticatorType": "client-secret",
-      "secret": "${FBMCP_ASSIST_CLIENT_SECRET}",
       "fullScopeAllowed": true,
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "attributes": {
-        "standard.token.exchange.enabled": "true"
-      },
       "protocolMappers": [
         {
           "name": "fbmcp-mcp-audience",
@@ -233,7 +294,7 @@
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
-      "fullScopeAllowed": false,
+      "fullScopeAllowed": true,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
