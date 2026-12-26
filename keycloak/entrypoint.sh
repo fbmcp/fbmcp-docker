@@ -17,12 +17,31 @@ if [ -d /brand ]; then
   cp -r /brand/. "$RES/img/brand/"
 fi
 
-NAME="${BRAND_NAME:-}"
+PRESET_NAME=""
+PRESET_ACCENT=""
+PRESET_ACCENT_DARK=""
+case "$(printf '%s' "${BRAND_PRESET:-}" | tr '[:upper:]' '[:lower:]')" in
+  prehead|monitoring)
+    PRESET_NAME="prehead"; PRESET_ACCENT="#b45309"; PRESET_ACCENT_DARK="#f59e0b" ;;
+  closr|real-estate|real_estate|realestate)
+    PRESET_NAME="closr"; PRESET_ACCENT="#166534"; PRESET_ACCENT_DARK="#4ade80" ;;
+  stayd|hotels|hotel)
+    PRESET_NAME="stayd"; PRESET_ACCENT="#0f766e"; PRESET_ACCENT_DARK="#2dd4bf" ;;
+  nautes|financials|financial)
+    PRESET_NAME="nautes"; PRESET_ACCENT="#1d4ed8"; PRESET_ACCENT_DARK="#60a5fa" ;;
+  scholasticos|scholastic|schools|school)
+    PRESET_NAME="scholasticOS"; PRESET_ACCENT="#4f46e5"; PRESET_ACCENT_DARK="#818cf8" ;;
+esac
+
+NAME="${BRAND_NAME:-$PRESET_NAME}"
 LOGO="${BRAND_LOGO:-}"
 LOGO_DARK="${BRAND_LOGO_DARK:-}"
 FAVICON="${BRAND_FAVICON:-}"
-ACCENT="${BRAND_ACCENT:-}"
-ACCENT_DARK="${BRAND_ACCENT_DARK:-$ACCENT}"
+ACCENT="${BRAND_ACCENT:-$PRESET_ACCENT}"
+ACCENT_DARK="${BRAND_ACCENT_DARK:-${ACCENT:-$PRESET_ACCENT_DARK}}"
+if [ -z "${BRAND_ACCENT:-}" ] && [ -z "${BRAND_ACCENT_DARK:-}" ] && [ -n "$PRESET_ACCENT_DARK" ]; then
+  ACCENT_DARK="$PRESET_ACCENT_DARK"
+fi
 FONT_FAMILY="${BRAND_FONT_FAMILY:-}"
 FONT_CSS="${BRAND_FONT_CSS:-}"
 FONT_FILE="${BRAND_FONT_FILE:-}"
