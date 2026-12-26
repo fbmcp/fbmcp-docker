@@ -69,7 +69,7 @@ services:
     networks: [kcdata, auth]
     mem_limit: ${KEYCLOAK_MEMORY:-1536m}
     # 26.2+ has standard token exchange (RFC 8693), which fbmcp-a runs for the other services.
-    image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+    image: quay.io/keycloak/keycloak:26.8@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
     # Installs daph's sign-in theme with the BRAND_* settings, then runs kc.sh with the command below.
     entrypoint: ["/opt/keycloak/daph-entrypoint.sh"]
     # Production mode, with its data in PostgreSQL (database keycloak). The realm is imported from fbmcp-realm.json
@@ -135,7 +135,7 @@ services:
   # and `docker compose logs keycloak-sync` says why.
   keycloak-sync:
     <<: *hardened
-    image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+    image: quay.io/keycloak/keycloak:26.8@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
     networks: [auth]
     mem_limit: 512m
     entrypoint: ["/bin/bash", "/opt/keycloak/sync-realm.sh"]
