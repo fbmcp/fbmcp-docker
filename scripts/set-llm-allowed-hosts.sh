@@ -56,7 +56,7 @@ while [ $# -gt 0 ]; do
     --show)   MODE=show ;;
     --add)    MODE=add ;;
     --remove) MODE=remove ;;
-    --set)    MODE=set ;;
+    --set)    MODE="set" ;;
     --stack)  shift; [ $# -gt 0 ] || die "--stack needs a name"; STACKS+=("$1") ;;
     -h|--help) usage 0 ;;
     *)        OPS+=("$1") ;;
@@ -66,7 +66,7 @@ done
 [ -n "$MODE" ] || usage 1
 
 if [ ${#STACKS[@]} -eq 0 ]; then
-  STACKS=($ALL_STACKS)
+  read -ra STACKS <<< "$ALL_STACKS"
 fi
 for s in "${STACKS[@]}"; do
   case "$s" in

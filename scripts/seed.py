@@ -12,6 +12,7 @@ Usage: seed.py <stack> <seed.sql> <token-file>
 Reads FBMCP_WORKFLOWS, FBMCP_HOTEL_WORKFLOWS and FBMCP_INSTANCE_ID from the
 environment. Prints the comma-joined workflow ids on stdout.
 """
+
 import base64
 import hashlib
 import json

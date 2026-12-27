@@ -98,11 +98,23 @@ html.pf-v5-theme-dark {
 .pf-v5-c-button.pf-m-primary {
   --pf-v5-c-button--m-primary--BackgroundColor: var(--accent);
   --pf-v5-c-button--m-primary--Color: var(--accent-fg);
-  --pf-v5-c-button--m-primary--hover--BackgroundColor: color-mix(in srgb, var(--accent) 85%, var(--bg));
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: color-mix(
+    in srgb,
+    var(--accent) 85%,
+    var(--bg)
+  );
   --pf-v5-c-button--m-primary--hover--Color: var(--accent-fg);
-  --pf-v5-c-button--m-primary--focus--BackgroundColor: color-mix(in srgb, var(--accent) 85%, var(--bg));
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: color-mix(
+    in srgb,
+    var(--accent) 85%,
+    var(--bg)
+  );
   --pf-v5-c-button--m-primary--focus--Color: var(--accent-fg);
-  --pf-v5-c-button--m-primary--active--BackgroundColor: color-mix(in srgb, var(--accent) 85%, var(--bg));
+  --pf-v5-c-button--m-primary--active--BackgroundColor: color-mix(
+    in srgb,
+    var(--accent) 85%,
+    var(--bg)
+  );
   --pf-v5-c-button--m-primary--active--Color: var(--accent-fg);
   border-radius: 8px;
 }

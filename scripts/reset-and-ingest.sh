@@ -149,7 +149,7 @@ for s in $STACKS; do
     log "$s: agent restarted; it re-reads input/ and ingests"
   else
     no_restart_services="postgres fbmcp-c daph fbmcp-query fbmcp-admin fbmcp-assist"
-    if stack_compose "$s" $(stack_profile "$s") config --services 2>/dev/null | grep -qx 'fbmcp-ml'; then
+    if stack_compose "$s" $(stack_profile "$s") config --services 2>/dev/null | grep -x 'fbmcp-ml' >/dev/null; then
       no_restart_services="$no_restart_services fbmcp-ml"
     fi
     stack_compose "$s" $(stack_profile "$s") up -d --pull never $no_restart_services >/dev/null

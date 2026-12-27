@@ -35,6 +35,11 @@ Mandatory rules for any agent reading, modifying, or documenting this repository
 - `input/` — Host input directory mounted into `fbmcp-w` at `/data/input`.
 - `.github/workflows/` — `ci.yml` (multi-arch image build + offline archive + compose bundle) and `release.yml` (version validation, GHCR manifest push, GitHub Release creation), and `review-models.yml` (the two review model images).
 
+## Format and Lint
+
+- Run `scripts/lint.sh --fix` after every change; `scripts/lint.sh` must pass. The release pipeline runs it as the `lint` job, and `.githooks/pre-commit` runs it before a commit in clones where `git config core.hooksPath .githooks` is set.
+- The same `scripts/lint.sh` is used in every repository of the suite, with fixed tool versions. It skips vendored and generated files.
+
 ## Common Commands
 
 Validate Compose syntax:

@@ -8,13 +8,13 @@ LOGIN="$THEME/login"
 RES="$LOGIN/resources"
 
 rm -rf "$THEME"
-cp -r /opt/keycloak/daph-theme "$THEME"
+cp -R /opt/keycloak/daph-theme "$THEME"
 mkdir -p "$RES/js" "$LOGIN/messages"
 
 # The files of ./brand (logo, favicon, font) are served next to the theme's own images.
 if [ -d /brand ]; then
   mkdir -p "$RES/img/brand"
-  cp -r /brand/. "$RES/img/brand/"
+  cp -R /brand/. "$RES/img/brand/"
 fi
 
 PRESET_NAME=""

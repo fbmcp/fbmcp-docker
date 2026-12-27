@@ -122,7 +122,7 @@ if [ -z "$(client_id fbmcp-crud)" ]; then
 JSON
   echo "keycloak-sync: created the client fbmcp-crud"
 fi
-if ! kc get "clients/$portal/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes | grep -qxF fbmcp-crud-audience; then
+if ! kc get "clients/$portal/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes | grep -xF fbmcp-crud-audience >/dev/null; then
   kc create "clients/$portal/protocol-mappers/models" -r "$REALM" -f - >/dev/null <<'JSON'
 {
   "name": "fbmcp-crud-audience",
@@ -216,6 +216,7 @@ for uid in $(kc get users -r "$REALM" -q max=2000 --fields id --format csv --noq
   names="$(kc get "users/$uid/role-mappings/clients/$fbmcpc" -r "$REALM" 2>/dev/null | grep -o '"name" *: *"[a-z]*"' | sed 's/.*"\([a-z]*\)"$/\1/' || true)"
   payload=""
   for name in $names; do
+    # shellcheck disable=SC2194 # the fixed list is searched for the name
     case " viewer operator admin " in
       *" $name "*) ;;
       *) continue ;;

@@ -10,7 +10,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS build
 WORKDIR /src
 
-COPY global.json Directory.Build.props fbmcp-c.slnx ./
+COPY global.json Directory.Build.* fbmcp-c.slnx ./
 COPY src/ src/
 # Fbmcp.Api references fbmcp-a's client library: the project expects it at /fbmcp-a.
 COPY --from=fbmcp_a . /fbmcp-a/

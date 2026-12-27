@@ -141,12 +141,12 @@ fi
 [ $# -ge 1 ] || usage 1
 SVC=$1; shift
 
-MODE=set
+MODE="set"
 NO_RESTART=0
 ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --unset)      MODE=unset ;;
+    --unset)      MODE="unset" ;;
     --show)       MODE=show ;;
     --vars)       MODE=vars ;;
     --no-restart) NO_RESTART=1 ;;

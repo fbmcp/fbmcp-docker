@@ -4,6 +4,9 @@
 #
 # Every path is overridable through environment variables so the same scripts
 # work for a different checkout layout or a different release folder.
+#
+# The scripts that include this file use the variables it sets.
+# shellcheck disable=SC2034
 
 # The build workspace: a folder whose entries are symlinks to every repository,
 # sitting next to the fbmcp-docker checkout.
