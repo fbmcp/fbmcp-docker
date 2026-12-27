@@ -87,7 +87,7 @@ All application containers, one-shot preflight/DB init jobs, `fbmcp-a`, and `pro
 
 ## 4. Build Contexts, Secrets, and Release Manifest
 
-- `components.json` records the release version (`4.0.0`), registry (`ghcr.io/fbmcp`), and pinned release tags for 14 component repositories (`fbme`, `fbmp`, `fbma`, `fbmq`, `fbmdr`, `fbmcp-plugs`, `fbmcp-w`, `fbmcp-c`, `daph`, `fbmcp-ai`, `fbmcp-l`, `fbmcp-a`, `fbmcp-crud`, `fbmcp-ml`).
+- `components.json` records the release version (`4.1.0`), registry (`ghcr.io/fbmcp`), and pinned release tags for 14 component repositories (`fbme`, `fbmp`, `fbma`, `fbmq`, `fbmdr`, `fbmcp-plugs`, `fbmcp-w`, `fbmcp-c`, `daph`, `fbmcp-ai`, `fbmcp-l`, `fbmcp-a`, `fbmcp-crud`, `fbmcp-ml`).
 - Multi-repo builds use BuildKit `additional_contexts`:
   - `fbmcp-w` pulls `fbme`, `fbmp`, `fbma`, `fbmq`, `fbmdr`, `plugs`, and `docker_cfg` (`./fbmcp-w`).
   - `fbmcp-c` pulls `fbmcp_w: service:fbmcp-w` (to embed `/app/fbmcp-w/fbmcp` and its native runtimes for the workflow sandbox) and `fbmcp_a: ../fbmcp-a`.

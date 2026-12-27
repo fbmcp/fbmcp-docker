@@ -20,7 +20,7 @@ All Dockerfiles build multi-arch (`linux/amd64`, `linux/arm64`) images using SHA
 
 ## 2. Release Manifest (`components.json`)
 
-`components.json` pins the release version (`4.0.0`), target container registry (`ghcr.io/fbmcp`), and git tags for all 14 component repositories (`fbme`, `fbmp`, `fbma`, `fbmq`, `fbmdr`, `fbmcp-plugs`, `fbmcp-w`, `fbmcp-c`, `daph`, `fbmcp-ai`, `fbmcp-l`, `fbmcp-a`, `fbmcp-crud`, `fbmcp-ml`).
+`components.json` pins the release version (`4.1.0`), target container registry (`ghcr.io/fbmcp`), and git tags for all 14 component repositories (`fbme`, `fbmp`, `fbma`, `fbmq`, `fbmdr`, `fbmcp-plugs`, `fbmcp-w`, `fbmcp-c`, `daph`, `fbmcp-ai`, `fbmcp-l`, `fbmcp-a`, `fbmcp-crud`, `fbmcp-ml`).
 
 ## 3. CI and Release Workflows (`.github/workflows/`)
 

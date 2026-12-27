@@ -1,22 +1,22 @@
 {
   "$comment": "The fbmcp release: its version (the fbmcp-docker tag vX.Y.Z must equal it), the registry its images are pushed to, the version of the two review model images, and the release tag of every repository it is built from.",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "registry": "ghcr.io/fbmcp",
   "reviewModels": "1.0.0",
   "components": {
-    "fbme": "v4.0.0",
-    "fbmp": "v4.0.0",
-    "fbma": "v4.0.0",
-    "fbmq": "v4.0.0",
-    "fbmdr": "v4.0.0",
+    "fbme": "v4.1.0",
+    "fbmp": "v4.1.0",
+    "fbma": "v4.1.0",
+    "fbmq": "v4.1.0",
+    "fbmdr": "v4.1.0",
     "fbmcp-plugs": "v1.0.0",
-    "fbmcp-w": "v4.0.0",
-    "fbmcp-c": "v4.0.0",
-    "daph": "v4.0.0",
-    "fbmcp-ai": "v4.0.0",
-    "fbmcp-l": "v4.0.0",
-    "fbmcp-a": "v4.0.0",
-    "fbmcp-crud": "v4.0.0",
-    "fbmcp-ml": "v4.0.0"
+    "fbmcp-w": "v4.1.0",
+    "fbmcp-c": "v4.1.0",
+    "daph": "v4.1.0",
+    "fbmcp-ai": "v4.1.0",
+    "fbmcp-l": "v4.1.0",
+    "fbmcp-a": "v4.1.0",
+    "fbmcp-crud": "v4.1.0",
+    "fbmcp-ml": "v4.1.0"
   }
 }
