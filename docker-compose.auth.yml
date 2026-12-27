@@ -24,7 +24,7 @@ services:
   # Checks the auth settings before anything starts (preflight/auth-check.sh), then exits.
   preflight:
     <<: *hardened
-    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    image: postgres:19@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
     network_mode: none
     read_only: true
     mem_limit: 64m
@@ -44,7 +44,7 @@ services:
   # Keycloak's own PostgreSQL. Its data never leaves this deployment; the volume is not a backup.
   keycloak-postgres:
     <<: *postgres-caps
-    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    image: postgres:19@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
     networks: [kcdata]
     mem_limit: ${KEYCLOAK_POSTGRES_MEMORY:-512m}
     environment:
