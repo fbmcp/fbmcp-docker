@@ -4,7 +4,7 @@
 #
 # Multi-arch Linux build for daph (Angular portal served by nginx).
 
-FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci
