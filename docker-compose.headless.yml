@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Ioannis Brant-Ioannidis
 # SPDX-License-Identifier: MIT
 #
-# Headless monitoring override (docs/features/headless-monitoring.md in daph).
+# Headless monitoring override.
 #
 # Runs the full monitoring engine (fbmcp-c, fbmcp-w, fbmcp-crud-monitoring, fbmcp-query, fbmcp-admin, fbmcp-ml)
 # without the daph portal container or daph.lic:

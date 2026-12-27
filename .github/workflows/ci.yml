@@ -123,6 +123,12 @@ jobs:
           ref: ${{ env.FBMCP_CRUD_REF }}
           path: fbmcp-crud
           token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-ml
+          ref: ${{ env.FBMCP_ML_REF }}
+          path: fbmcp-ml
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
 
       # The images and their build caches need more room than a runner has free.
       - name: Free disk space
@@ -143,7 +149,7 @@ jobs:
           INTEGRITY_SIGNING_KEY: ${{ secrets.INTEGRITY_SIGNING_KEY }}
           INTEGRITY_KEY_ID: ${{ secrets.INTEGRITY_KEY_ID }}
         run: |
-          docker compose build fbmcp-c daph fbmcp-query fbmcp-admin fbmcp-assist fbmcp-houses-mcp fbmcp-crud-real-estate fbmcp-w
+          docker compose build fbmcp-c daph fbmcp-query fbmcp-admin fbmcp-assist fbmcp-houses-mcp fbmcp-crud-real-estate fbmcp-crud-monitoring fbmcp-ml fbmcp-w
           docker compose -f docker-compose.auth.yml build fbmcp-a
 
       - name: Pull the third-party images
@@ -182,24 +188,29 @@ jobs:
         run: |
           name="fbmcp-docker-$VERSION-compose"
           b="out/$name"
-          mkdir -p "$b/keycloak" "$b/proxy" "$b/preflight" "$b/postgres" "$b/brand" "$b/licenses" "$b/input" dist
+          mkdir -p "$b/keycloak" "$b/proxy" "$b/preflight" "$b/postgres" "$b/brand" "$b/licenses" "$b/input" "$b/docs/features" "$b/scripts" dist
 
           # The compose files without the build sections: the bundle runs the release's images.
           # yq (mikefarah v4) is on the GitHub runners.
           for f in docker-compose.yml docker-compose.auth.yml; do
             yq 'del(.services[].build)' "$f" \
-              | sed "s/\${FBMCP_VERSION:-dev}/\${FBMCP_VERSION:-$VERSION}/" > "$b/$f"
+              | sed -e "s/\${FBMCP_VERSION:-dev}/\${FBMCP_VERSION:-$VERSION}/" \
+                -e "s/\${REVIEW_MODELS_VERSION:-[^}]*}/\${REVIEW_MODELS_VERSION:-$(jq -r .reviewModels components.json)}/" > "$b/$f"
           done
+          cp docker-compose.real-estate.yml docker-compose.auth.real-estate.yml "$b/"
 
           sed "s/^# FBMCP_VERSION=dev$/FBMCP_VERSION=$VERSION/" .env.example > "$b/.env.example"
           sed "s/^# FBMCP_VERSION=dev$/FBMCP_VERSION=$VERSION/" .env.auth.example > "$b/.env.auth.example"
 
           cp INSTALL.md "$b/README.md"
-          cp CONFIGURATION.md components.json "$b/"
+          cp components.json "$b/"
+          # The settings reference and the pages it leads to, in the same folder as here so their links work.
+          cp docs/features/configuration-reference.md docs/features/separate-users.md docs/features/real-estate-cloud.md docs/features/review-models.md "$b/docs/features/"
+          cp scripts/save-review-models.sh "$b/scripts/"
           cp -R keycloak/fbmcp-realm.json keycloak/entrypoint.sh keycloak/sync-realm.sh keycloak/theme "$b/keycloak/"
-          cp proxy/Caddyfile "$b/proxy/"
+          cp -R proxy/Caddyfile proxy/sites "$b/proxy/"
           cp preflight/check.sh preflight/auth-check.sh "$b/preflight/"
-          cp postgres/app-role.sql "$b/postgres/"
+          cp postgres/app-role.sql postgres/create-db.sql "$b/postgres/"
           cp brand/README.md "$b/brand/"
           touch "$b/input/.gitkeep"
           # No licenses ship: the customer puts the licenses they were issued here.
@@ -210,13 +221,15 @@ jobs:
           if ls "$b"/licenses/*.lic >/dev/null 2>&1; then echo "::error::a license is in the bundle"; exit 1; fi
 
           # The bundle must be two valid compose projects on its own.
-          (cd "$b" && cp .env.example .env && docker compose config -q && rm .env)
-          (cd "$b" && cp .env.auth.example .env && docker compose -f docker-compose.auth.yml config -q && rm .env)
+          (cd "$b" && cp .env.example .env && docker compose config -q \
+            && docker compose -f docker-compose.yml -f docker-compose.real-estate.yml --profile proxy config -q && rm .env)
+          (cd "$b" && cp .env.auth.example .env && docker compose -f docker-compose.auth.yml config -q \
+            && docker compose -f docker-compose.auth.yml -f docker-compose.auth.real-estate.yml config -q && rm .env)
           grep -q 'build:' "$b/docker-compose.yml" && { echo "::error::build sections left in the bundle"; exit 1; } || true
           grep -q 'build:' "$b/docker-compose.auth.yml" && { echo "::error::build sections left in the auth bundle"; exit 1; } || true
 
           tar -C out -czf "dist/$name.tar.gz" "$name"
-          cp CONFIGURATION.md "dist/fbmcp-docker-$VERSION-configuration.md"
+          cp docs/features/configuration-reference.md "dist/fbmcp-docker-$VERSION-configuration.md"
       - uses: actions/upload-artifact@v5
         with:
           name: dist-bundle

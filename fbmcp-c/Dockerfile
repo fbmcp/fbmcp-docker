@@ -32,6 +32,9 @@ ENV Sandbox__FbmcpWPath=fbmcp-w/fbmcp
 
 ENV ASPNETCORE_URLS=http://+:5080
 EXPOSE 5080
+# A new volume takes the owner of the folder it is mounted on: without this folder it belongs to root, and the app
+# cannot save its encryption keys.
+RUN install -d -o app -g app -m 700 /keys
 # The non-root user of the .NET images (uid 1654).
 USER app
 ENTRYPOINT ["dotnet", "Fbmcp.Api.dll"]

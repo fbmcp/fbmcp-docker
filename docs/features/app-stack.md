@@ -22,10 +22,11 @@
    - `fbmcp-crud-db`: Runs `postgres/create-db.sql` to create/update `fbmcp_crud_real_estate` owned by `FBMCP_CRUD_DB_USER` (`fbmcp_crud_app`).
    - `fbmcp-crud-monitoring-db`: Runs `postgres/create-db.sql` to create/update `fbmcp_crud_monitoring` owned by `FBMCP_CRUD_DB_USER` (`fbmcp_crud_app`).
 4. **Core APIs and ML**:
-   - **`fbmcp-c`** (`:5080`, host `${BIND_ADDRESS:-127.0.0.1}:${FBMCPC_PORT:-5080}`): Waits for `fbmcpc-db`. Connects to `postgres`, `fbmcp-a` (`Auth__Audience=fbmcp-c`), `fbmcp-ml` (`http://fbmcp-ml:5250`), `fbmcp-assist` (`http://fbmcp-assist:5100`), and conditionally `fbmcp-crud-monitoring` (`http://fbmcp-crud-monitoring:5130` when `FBMCP_INCIDENTS_URL` is set). Mounts `./licenses:/licenses:ro` and `alerts_keys:/keys`. Healthcheck: `curl -fsS http://127.0.0.1:5080/health/ready`.
-   - **`fbmcp-crud-real-estate`** (`:5130`, host `${FBMCP_CRUD_PORT:-5130}`): Waits for `fbmcp-crud-db`. Audience `fbmcp-crud`. Passes optional `Channex__*` settings. Healthcheck: `curl -fsS http://127.0.0.1:5130/health/ready`.
+   - **`fbmcp-c`** (`:5080`, host `${BIND_ADDRESS:-127.0.0.1}:${FBMCPC_PORT:-5080}`): Waits for `fbmcpc-db`. Connects to `postgres`, `fbmcp-a` (`Auth__Audience=fbmcp-c`), `fbmcp-ml` (`http://fbmcp-ml:5250`), `fbmcp-assist` (`http://fbmcp-assist:5100`), and conditionally `fbmcp-crud-monitoring` (`http://fbmcp-crud-monitoring:5130` when `FBMCP_INCIDENTS_URL` is set). Mounts `./licenses:/licenses:ro` and `alerts_keys:/keys`. Healthcheck: `curl -fsS http://127.0.0.1:5080/health/ready`. `SEPARATE_USERS` and `FBMCPC_MONITORING` set `Access__SeparateUsers` and `Monitoring__Enabled` ([separate-users.md](./separate-users.md)).
+   - **`fbmcp-crud-real-estate`** (`:5130`, host `${FBMCP_CRUD_PORT:-5130}`): Waits for `fbmcp-crud-db`. Audience `fbmcp-crud`. Passes optional `Channex__*` and `ReviewAi__*` settings. Healthcheck: `curl -fsS http://127.0.0.1:5130/health/ready`.
    - **`fbmcp-crud-monitoring`** (`:5130`, host `${FBMCP_INCIDENTS_PORT:-5131}`): Waits for `fbmcp-crud-monitoring-db`. Audience `fbmcp-crud`. Mounts `incidents_keys:/keys`. Healthcheck: `curl -fsS http://127.0.0.1:5130/health/ready`.
    - **`fbmcp-ml`** (`:5250`, no host port): Attached only to `app` network. Mounts `ml_data:/app/data` (`FBMCP_ML_MODELS_DIR=/app/data/models`). Authenticated with `FBMCP_ML_API_TOKEN=${FBMCP_ML_SECRET}`. Healthcheck: Python `urllib.request.urlopen('http://127.0.0.1:5250/healthz')`.
+   - **`reviews-sort`**, **`reviews-reply`** (`:8080`, no host port, only with `--profile reviews`): The models that read guests' reviews ([review-models.md](./review-models.md)).
 5. **Portal, MCP servers, AI assistant, and agent**:
    - **`daph`** (`:8080`, host `${DAPH_PORT:-4200}`): Waits for `fbmcp-c`. Mounts `./licenses:/licenses:ro` and `./brand:/usr/share/nginx/html/brand:ro`. Healthcheck: `wget -qO- http://127.0.0.1:8080/config.json`.
    - **`fbmcp-query`** (`:5090`, host `${FBMCP_QUERY_PORT:-5090}`): Waits for `fbmcp-c`. Audience `fbmcp-mcp`. Healthcheck: `curl -fsS http://127.0.0.1:5090/health`.
@@ -33,7 +34,7 @@
    - **`fbmcp-houses-mcp`** (`:5140`, host `${FBMCP_HOUSES_PORT:-5140}`): Waits for `fbmcp-crud-real-estate`. Audience `fbmcp-mcp`, exchanges for `fbmcp-crud`. Healthcheck: `curl -fsS http://127.0.0.1:5140/health`.
    - **`fbmcp-assist`** (`:5100`, host `${FBMCP_ASSIST_PORT:-5100}`): Waits for `fbmcp-query`. Audience `fbmcp-assist`. Calls `fbmcp-c`, `fbmcp-query`, and conditionally `fbmcp-houses-mcp` (when `FBMCP_CRUD_URL` is set). Maps `host.docker.internal:host-gateway` via `extra_hosts` and mounts `assist_data:/app/data`. Healthcheck: `curl -fsS http://127.0.0.1:5100/health`.
    - **`fbmcp-w`**: Waits for `fbmcp-c` and uses `network_mode: "service:fbmcp-c"` (`FBMCP_API_URL=http://127.0.0.1:5080`). Mounts `agent_data:/data`, `./input:/data/input`, `./licenses:/licenses:ro`, and optional `env_file: ./sources.env`. Exits 0 immediately if `FBMCP_API_TOKEN` is empty. `stop_grace_period: 60s`.
-   - **`proxy`** (`profiles: ["proxy"]`): Caddy 2.10 on `edge` at `${PROXY_ADDRESS:-172.30.80.10}`, publishing `80`, `443/tcp`, and `443/udp`.
+   - **`proxy`** (`profiles: ["proxy"]`): Caddy 2.10 on `edge` at `${PROXY_ADDRESS:-172.30.80.10}`, publishing `80`, `443/tcp`, and `443/udp`. Mounts `./proxy/Caddyfile` and `./proxy/sites` read-only.
 
 ## Bundled Agent Entrypoint (`fbmcp-w/entrypoint.sh`)
 

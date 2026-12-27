@@ -1,10 +1,13 @@
 # Local settings may hold secrets.
 .env
+.env.*
+!.env.example
+!.env.auth.example
 # Passwords and tokens of the APIs and databases the agent reads.
 sources.env
 # The archives to analyze are data, not part of the repository.
 input/*
 !input/.gitkeep
 .DS_Store
-# Licenses are issued per customer and never committed (licenses/README.md).
+# Licenses are issued per customer and never committed.
 licenses/*.lic

@@ -1,0 +1,59 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+#
+# The real-estate cloud: only the services real estate uses, for users who are strangers to each other.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.real-estate.yml up -d
+#
+# Installed: the portal, fbmcp-c, PostgreSQL, the agent, the assistant with its data tools, the houses API and its
+# tools, and fbmcp-ml. Not installed: incidents (monitoring only) and fbmcp-admin (--profile staff adds it).
+#
+# It has its own sign-in: docker-compose.auth.real-estate.yml.
+
+services:
+  preflight:
+    environment:
+      FBMCP_AREA: real-estate
+
+  fbmcp-c:
+    environment:
+      Access__SeparateUsers: "true"
+      Monitoring__Enabled: "false"
+      Alerts__IncidentsBaseUrl: ""
+
+  daph:
+    environment:
+      SEPARATE_USERS: "true"
+      INCIDENTS_URL: ""
+      CRUD_URL: ${FBMCP_CRUD_URL:-http://localhost:${FBMCP_CRUD_PORT:-5130}}
+
+  fbmcp-assist:
+    environment:
+      Query__HousesMcpUrl: http://fbmcp-houses-mcp:5140/mcp
+
+  # Real-estate workflows only, named in .env. The default list of docker-compose.yml is about monitoring.
+  fbmcp-w:
+    environment:
+      FBMCP_WORKFLOWS: ${FBMCP_WORKFLOWS:-}
+
+  # The staff's MCP server. The portal's settings pages do the same.
+  fbmcp-admin:
+    profiles: ["staff"]
+
+  fbmcp-crud-monitoring-db:
+    profiles: ["monitoring"]
+  fbmcp-crud-monitoring:
+    profiles: ["monitoring"]
+
+  proxy:
+    # No sites for the services that are not installed.
+    volumes:
+      - type: tmpfs
+        target: /etc/caddy/sites
+    depends_on: !override
+      - daph
+      - fbmcp-c
+      - fbmcp-query
+      - fbmcp-assist
+      - fbmcp-crud-real-estate
+      - fbmcp-houses-mcp

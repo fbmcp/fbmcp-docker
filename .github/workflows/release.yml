@@ -30,6 +30,9 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
     outputs:
       version: ${{ steps.check.outputs.version }}
     steps:
@@ -44,6 +47,17 @@ jobs:
             exit 1
           fi
           echo "version=$tag" >> "$GITHUB_OUTPUT"
+      # review-models.yml pushes them under a version of their own.
+      - name: Check the review model images are published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for model in sort reply; do
+            image="$(jq -r .registry components.json)/fbmcp-reviews-$model:$(jq -r .reviewModels components.json)"
+            docker buildx imagetools inspect "$image" >/dev/null \
+              || { echo "::error::$image is not published. Push the tag review-models-v$(jq -r .reviewModels components.json) first"; exit 1; }
+          done
 
   ci:
     needs: version
@@ -90,7 +104,7 @@ jobs:
         run: |
           registry="$(jq -r .registry components.json)"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          images="fbmcp-a fbmcp-c daph fbmcp-query fbmcp-admin fbmcp-assist fbmcp-houses-mcp fbmcp-crud-real-estate fbmcp-w"
+          images="fbmcp-a fbmcp-c daph fbmcp-query fbmcp-admin fbmcp-assist fbmcp-houses-mcp fbmcp-crud-real-estate fbmcp-crud-monitoring fbmcp-ml fbmcp-w"
           for pair in linux-x64:amd64 linux-arm64:arm64; do
             platform="${pair%%:*}"
             arch="${pair#*:}"
@@ -124,13 +138,15 @@ jobs:
         run: |
           {
             echo "The full fbmcp $VERSION solution. Start with fbmcp-docker-$VERSION-compose.tar.gz (README.md inside);"
-            echo "every setting of every component is in fbmcp-docker-$VERSION-configuration.md."
+            echo "every setting of the Docker deployments is in fbmcp-docker-$VERSION-configuration.md."
             echo
             echo "| Component | Release |"
             echo "|---|---|"
             jq -r --arg o "$GITHUB_REPOSITORY_OWNER" '.components | to_entries[] | "| \(.key) | [\(.value)](https://github.com/\($o)/\(.key)/releases/tag/\(.value)) |"' components.json
             echo
-            echo "Images: \`$(jq -r .registry components.json)/<fbmcp-a|fbmcp-c|daph|fbmcp-query|fbmcp-admin|fbmcp-assist|fbmcp-houses-mcp|fbmcp-crud-real-estate|fbmcp-w>:$VERSION\` (linux/amd64, linux/arm64)."
+            echo "Images: \`$(jq -r .registry components.json)/<fbmcp-a|fbmcp-c|daph|fbmcp-query|fbmcp-admin|fbmcp-assist|fbmcp-houses-mcp|fbmcp-crud-real-estate|fbmcp-crud-monitoring|fbmcp-ml|fbmcp-w>:$VERSION\` (linux/amd64, linux/arm64)."
+            echo
+            echo "Review models: \`$(jq -r .registry components.json)/<fbmcp-reviews-sort|fbmcp-reviews-reply>:$(jq -r .reviewModels components.json)\`. They are not in the image archives; scripts/save-review-models.sh in the bundle saves them for a server without internet."
           } > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \

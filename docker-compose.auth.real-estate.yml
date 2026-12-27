@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+#
+# The real-estate cloud's own sign-in: a second auth deployment, with its own Keycloak, database and users, so an
+# account of the real-estate portal is no account anywhere else.
+#
+#   docker compose -p fbmcp-auth-real-estate --env-file .env.auth.real-estate \
+#     -f docker-compose.auth.yml -f docker-compose.auth.real-estate.yml up -d
+#
+# .env.auth.real-estate is a copy of .env.auth.example with its own addresses, ports and secrets.
+
+services:
+  fbmcp-a:
+    environment:
+      Access__SeparateUsers: "true"

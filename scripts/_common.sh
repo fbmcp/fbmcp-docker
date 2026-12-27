@@ -6,7 +6,7 @@
 # work for a different checkout layout or a different release folder.
 
 # The build workspace: a folder whose entries are symlinks to every repository,
-# sitting next to the fbmcp-docker checkout (see fbmcp-docker/README.md).
+# sitting next to the fbmcp-docker checkout.
 FBMCP_WORKSPACE="${FBMCP_WORKSPACE:-$HOME/Documents/GitHub/fbmcp-docker}"
 # The fbmcp-docker checkout that holds the docker-compose.yml WITH build contexts.
 FBMCP_COMPOSE_DIR="${FBMCP_COMPOSE_DIR:-$FBMCP_WORKSPACE/fbmcp-docker}"
@@ -298,6 +298,12 @@ smoke_check() {
       ok=1
     fi
   done
+  # Every stack has a service named daph on the shared network: check that this address opens this stack's own portal.
+  if [ -n "$portal" ] && [ -n "$api" ] \
+    && ! curl -sk -m 5 "$portal/config.json" 2>/dev/null | grep -qF "\"$api\""; then
+    warn "$s: $portal opens another stack's portal (its config.json does not name $api)"
+    ok=1
+  fi
   [ "$ok" -eq 0 ] && log "$s: ready at $portal"
   return "$ok"
 }

@@ -28,6 +28,7 @@ Both scripts apply the same `secret` check to each secret variable:
 Must start with `https://`:
 - Required: `DAPH_URL`, `KEYCLOAK_URL`, `FBMCP_AUTH_URL`, `FBMCPC_URL`, `FBMCP_QUERY_URL`, `FBMCP_ADMIN_URL`, `FBMCP_ASSIST_URL`, `FBMCP_HOUSES_URL`.
 - Optional (validated only when non-empty): `FBMCP_CRUD_URL`, `FBMCP_INCIDENTS_URL`.
+- With `FBMCP_AREA=real-estate` (set by `docker-compose.real-estate.yml`), `FBMCP_CRUD_URL` is required and `FBMCP_ADMIN_URL` is not checked.
 
 ## Auth Stack Checks (`preflight/auth-check.sh`)
 

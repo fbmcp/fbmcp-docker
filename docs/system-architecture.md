@@ -20,13 +20,14 @@
 | `postgres` | `postgres:17` | 5432 | — | — | `data` (internal) |
 | `fbmcp-c` | `../fbmcp-c` (+ embedded `fbmcp-w`) | 5080 | `5080` (`FBMCPC_PORT`) | `127.0.0.1` (`BIND_ADDRESS`) | `data`, `app`, `edge` |
 | `daph` | `../daph` | 8080 | `4200` (`DAPH_PORT`) | `127.0.0.1` (`BIND_ADDRESS`) | `edge` |
-| `fbmcp-crud-real-estate` | `../fbmcp-crud` (`real-estate`) | 5130 | `5130` (`FBMCP_CRUD_PORT`) | `127.0.0.1` (`BIND_ADDRESS`) | `data`, `app`, `edge` |
+| `fbmcp-crud-real-estate` | `../fbmcp-crud` (`real-estate`) | 5130 | `5130` (`FBMCP_CRUD_PORT`) | `127.0.0.1` (`BIND_ADDRESS`) | `data`, `app`, `edge`, `models` |
 | `fbmcp-crud-monitoring` | `../fbmcp-crud` (`monitoring`) | 5130 | `5131` (`FBMCP_INCIDENTS_PORT`) | `127.0.0.1` (`BIND_ADDRESS`) | `data`, `app`, `edge` |
 | `fbmcp-query` | `../fbmcp-ai/mcp/fbmcp-query` | 5090 | `5090` (`FBMCP_QUERY_PORT`) | `127.0.0.1` (`BIND_ADDRESS`) | `app`, `edge` |
 | `fbmcp-admin` | `../fbmcp-ai/mcp/fbmcp-admin` | 5110 | `5110` (`FBMCP_ADMIN_PORT`) | `127.0.0.1` (`BIND_ADDRESS`) | `app`, `edge` |
 | `fbmcp-houses-mcp` | `../fbmcp-ai/domains/real-estate/mcp/fbmcp-houses-mcp` | 5140 | `5140` (`FBMCP_HOUSES_PORT`) | `127.0.0.1` (`BIND_ADDRESS`) | `app`, `edge` |
 | `fbmcp-assist` | `../fbmcp-ai/assist/fbmcp-assist` | 5100 | `5100` (`FBMCP_ASSIST_PORT`) | `127.0.0.1` (`BIND_ADDRESS`) | `app`, `edge` |
 | `fbmcp-ml` | `../fbmcp-ml` | 5250 | — (internal only) | — | `app` |
+| `reviews-sort`, `reviews-reply` (`--profile reviews`) | `fbmcp-reviews` | 8080 | — (internal only) | — | `models` (internal) |
 | `fbmcp-w` | `../fbmcp-w` (+ native engines & plugs) | — | — | — | `service:fbmcp-c` |
 | `proxy` (`--profile proxy`) | `caddy:2.10` | 80, 443 | `80`, `443` (TCP + UDP) | `0.0.0.0` | `edge` (`172.30.80.10`) |
 
@@ -51,11 +52,13 @@ flowchart LR
     QUERY["fbmcp-query :5090 (edge, app)"]
     ADMIN["fbmcp-admin :5110 (edge, app)"]
     HOUSES["fbmcp-houses-mcp :5140 (edge, app)"]
-    CRUD_RE["fbmcp-crud-real-estate :5130 (edge, app, data)"]
+    CRUD_RE["fbmcp-crud-real-estate :5130 (edge, app, data, models)"]
+    REVIEWS["reviews-sort, reviews-reply :8080 (models)"]
     CRUD_MON["fbmcp-crud-monitoring :5130 (edge, app, data)"]
 
     FBMCPC --> PG
     CRUD_RE --> PG
+    CRUD_RE -->|reviews| REVIEWS
     CRUD_MON --> PG
     FBMCPC -->|Ml__Secret| ML
     FBMCPC -->|FBMCP_REPORT_SECRET| ASSIST
@@ -93,7 +96,7 @@ flowchart LR
   - Calls `fbmcp-crud-monitoring` at `http://fbmcp-crud-monitoring:5130` for auto-incidents when `FBMCP_INCIDENTS_URL` is non-empty.
 - **Domain CRUD APIs (`fbmcp-crud-real-estate`, `fbmcp-crud-monitoring`)**:
   - Share the PostgreSQL server on the `data` network using dedicated databases (`fbmcp_crud_real_estate`, `fbmcp_crud_monitoring`) owned by `fbmcp_crud_app`.
-  - `fbmcp-crud-real-estate` optionally integrates with Channex (`CHANNEX_BASE_URL`, `CHANNEX_API_KEY`, `CHANNEX_WEBHOOK_SECRET`).
+  - `fbmcp-crud-real-estate` optionally integrates with Channex (`CHANNEX_BASE_URL`, `CHANNEX_API_KEY`, `CHANNEX_WEBHOOK_SECRET`), and with one or two OpenAI-compatible model servers for guests' reviews (`REVIEW_SORT_URL`, `REVIEW_REPLY_URL`).
   - `fbmcp-crud-monitoring` stores encrypted bridge keys in the `incidents_keys` volume (`/keys`).
 - **AI Assistant (`fbmcp-assist`)**:
   - Calls `fbmcp-query` (`http://fbmcp-query:5090/mcp`), `fbmcp-c` (`http://fbmcp-c:5080`), and conditionally `fbmcp-houses-mcp` (`http://fbmcp-houses-mcp:5140/mcp` when `FBMCP_CRUD_URL` is set).

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Ioannis Brant-Ioannidis
 # SPDX-License-Identifier: MIT
 #
-# The reverse proxy: docker compose --profile proxy up -d (INSTALL.md, Running on a server). This is the production
+# The reverse proxy: docker compose --profile proxy up -d. This is the production
 # path: every service is published on 127.0.0.1 only, and only this proxy is reachable from the network.
 # Each public URL from .env is one site. For an https:// URL whose host name points at this server and is
 # reachable from the internet on ports 80 and 443, Caddy gets and renews a Let's Encrypt certificate itself.
@@ -77,15 +77,6 @@
 	reverse_proxy fbmcp-query:5090
 }
 
-{$FBMCP_ADMIN_URL} {
-	import security
-	import noframes
-	request_body {
-		max_size 4MB
-	}
-	reverse_proxy fbmcp-admin:5110
-}
-
 {$FBMCP_HOUSES_URL} {
 	import security
 	import noframes
@@ -117,12 +108,5 @@
 	reverse_proxy fbmcp-crud-real-estate:5130
 }
 
-# fbmcp-crud's monitoring API: opt-in incident management and external ITSM bridges.
-{$FBMCP_INCIDENTS_URL} {
-	import security
-	import noframes
-	request_body {
-		max_size 1MB
-	}
-	reverse_proxy fbmcp-crud-monitoring:5130
-}
+# The sites of the services an area may leave out (proxy/sites). An installation without them mounts an empty folder.
+import /etc/caddy/sites/*.caddy

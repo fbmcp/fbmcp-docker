@@ -34,6 +34,7 @@ All application containers, one-shot preflight/DB init jobs, `fbmcp-a`, and `pro
 - `fbmcp-crud-real-estate`, `fbmcp-query`, `fbmcp-admin`, `fbmcp-houses-mcp`, `fbmcp-assist`, `fbmcp-a`: `tmpfs: ["/tmp:size=64m"]`.
 - `fbmcp-crud-monitoring`: `tmpfs: ["/tmp:size=64m"]`, volume `incidents_keys:/keys`.
 - `fbmcp-ml`: `tmpfs: ["/tmp:size=128m"]`, volume `ml_data:/app/data`.
+- `reviews-sort`, `reviews-reply`: `tmpfs: ["/tmp:size=64m"]`, user `65534`, no volumes.
 - `fbmcp-assist`: also mounts `assist_data:/app/data`.
 - `proxy`: mounts `caddy_data:/data` and `caddy_config:/config`.
 - Non-root runtime users: `.NET` services run as `USER app` (uid 1654); `daph` runs as unprivileged nginx (uid 101).
@@ -54,6 +55,8 @@ All application containers, one-shot preflight/DB init jobs, `fbmcp-a`, and `pro
 | `fbmcp-houses-mcp` | `256m` | `0.25` | `FBMCP_HOUSES_MEMORY`, `FBMCP_HOUSES_CPUS` |
 | `fbmcp-assist` | `512m` | `0.5` | `FBMCP_ASSIST_MEMORY`, `FBMCP_ASSIST_CPUS` |
 | `fbmcp-ml` | `1g` | `1.0` | `FBMCP_ML_MEMORY`, `FBMCP_ML_CPUS` |
+| `reviews-sort` (`--profile reviews`) | `5g` | `4` | `REVIEW_SORT_MEMORY`, `REVIEW_MODEL_CPUS` |
+| `reviews-reply` (`--profile reviews`) | `8g` | `4` | `REVIEW_REPLY_MEMORY`, `REVIEW_MODEL_CPUS` |
 | `fbmcp-w` | `8g` | `5.5` | `FBMCP_MEMORY`, `FBMCP_CPUS` (also passed as `FBMCP_CPU_CORES`) |
 | `proxy` | `256m` | — | — |
 | `keycloak-postgres` | `512m` | — | `KEYCLOAK_POSTGRES_MEMORY` |
@@ -69,6 +72,7 @@ All application containers, one-shot preflight/DB init jobs, `fbmcp-a`, and `pro
   - `edge`: Fixed IPAM subnet `${EDGE_SUBNET:-172.30.80.0/24}`. `proxy` gets a fixed IPv4 address `${PROXY_ADDRESS:-172.30.80.10}`, which `fbmcp-c` trusts via `ForwardedHeaders__KnownProxies__0`. Connected: `proxy`, `daph`, `fbmcp-c`, `fbmcp-crud-real-estate`, `fbmcp-crud-monitoring`, `fbmcp-query`, `fbmcp-admin`, `fbmcp-houses-mcp`, `fbmcp-assist`.
   - `app`: Internal service-to-service bridge. Connected: `fbmcp-c`, `fbmcp-crud-real-estate`, `fbmcp-crud-monitoring`, `fbmcp-query`, `fbmcp-admin`, `fbmcp-houses-mcp`, `fbmcp-assist`, `fbmcp-ml`. `fbmcp-ml` is attached only to `app` and publishes no host ports.
   - `data` (`internal: true`): No external routing. Connected: `postgres`, `fbmcpc-db`, `fbmcp-crud-db`, `fbmcp-crud-monitoring-db`, `fbmcp-c`, `fbmcp-crud-real-estate`, `fbmcp-crud-monitoring`.
+  - `models` (`internal: true`): No external routing. Connected: `reviews-sort`, `reviews-reply`, `fbmcp-crud-real-estate`.
   - `fbmcp-w` uses `network_mode: "service:fbmcp-c"` so it posts to `http://127.0.0.1:5080` over loopback.
   - `preflight` runs with `network_mode: none`.
 - **Auth stack (`docker-compose.auth.yml`)**:
@@ -78,7 +82,7 @@ All application containers, one-shot preflight/DB init jobs, `fbmcp-a`, and `pro
 
 ### Named Volumes
 
-- App stack: `pgdata` (PostgreSQL data), `agent_data` (`fbmcp-w` `/data`), `assist_data` (`fbmcp-assist` `/app/data`), `ml_data` (`fbmcp-ml` `/app/data`), `alerts_keys` (`fbmcp-c` `/keys`), `incidents_keys` (`fbmcp-crud-monitoring` `/keys`), `caddy_data` (`/data`), `caddy_config` (`/config`).
+- App stack: `pgdata` (PostgreSQL data), `agent_data` (`fbmcp-w` `/data`), `assist_data` (`fbmcp-assist` `/app/data`), `ml_data` (`fbmcp-ml` `/app/data`), `alerts_keys` (`fbmcp-c` `/keys`), `incidents_keys` (`fbmcp-crud-monitoring` `/keys`), `caddy_data` (`/data`), `caddy_config` (`/config`). The `fbmcp-c` and `fbmcp-crud` images contain an empty `/keys` folder owned by `app` (uid 1654), so a new key volume belongs to the user the service runs as.
 - Auth stack: `kcdata` (`keycloak-postgres` `/var/lib/postgresql/data`).
 
 ## 4. Build Contexts, Secrets, and Release Manifest

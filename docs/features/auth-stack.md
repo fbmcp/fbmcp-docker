@@ -27,6 +27,7 @@ A single auth deployment can serve multiple application stacks:
 - Set `DAPH_URL` to the primary portal URL and `PORTAL_URLS` to a comma-separated list of additional portal URLs.
 - `keycloak-sync` adds every URL in `DAPH_URL` and `PORTAL_URLS` to `fbmcp-portal`'s `redirectUris` (`<url>/*`) and `webOrigins` (`<url>`).
 - `fbmcp-a` receives `Cors__Origins__0=${DAPH_URL}` and `Cors__Origins__1=${PORTAL_URLS}` so all portals can call `/v1` from the browser.
+- `fbmcp-a` receives `Access__SeparateUsers=${SEPARATE_USERS:-false}` ([separate-users.md](./separate-users.md)).
 - Every application stack shares the same `FBMCP_AUTH_SERVICE_SECRET` with `fbmcp-a`.
 
 ## Usage

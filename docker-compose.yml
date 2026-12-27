@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Ioannis Brant-Ioannidis
 # SPDX-License-Identifier: MIT
 
-# The brand of the portal and its sign-in page (README.md, Branding). All empty: daph's own look.
+# The brand of the portal and its sign-in page. All empty: daph's own look.
 x-brand: &brand
   BRAND_PRESET: ${BRAND_PRESET:-}
   BRAND_NAME: ${BRAND_NAME:-}
@@ -14,7 +14,7 @@ x-brand: &brand
   BRAND_FONT_CSS: ${BRAND_FONT_CSS:-}
   BRAND_FONT_FILE: ${BRAND_FONT_FILE:-}
 
-# Every container: no Linux capabilities and no privilege gain through setuid files (docs/architecture.md, Security).
+# Every container: no Linux capabilities and no privilege gain through setuid files.
 x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
@@ -26,13 +26,12 @@ x-postgres-caps: &postgres-caps
   security_opt: ["no-new-privileges:true"]
 
 # Built here from the sibling repositories (docker compose up --build), or pulled ready-made from the registry
-# in a release bundle (FBMCP_VERSION). Every setting: CONFIGURATION.md.
+# in a release bundle (FBMCP_VERSION).
 #
 # The *_URL settings are the addresses browsers and MCP clients use (default: http://localhost:<port>). Set them
 # for a server, and with the proxy profile (docker compose --profile proxy up -d) set them to https addresses.
 # The ports are published on 127.0.0.1 only (BIND_ADDRESS). Production runs behind the proxy profile, which is the
-# only part reachable from the network; the preflight service refuses default secrets and non-https URLs
-# (INSTALL.md).
+# only part reachable from the network; the preflight service refuses default secrets and non-https URLs.
 services:
   # Checks .env before anything starts (preflight/check.sh), then exits.
   preflight:
@@ -96,7 +95,7 @@ services:
       - track_wal_io_timing=on
       - -c
       - shared_preload_libraries=pg_stat_statements
-    # One CPU budget for the host (docs/plan.md 12): 7.5 of 10 vCPUs: agent 5.5, fbmcp-c 1.0, Postgres 1.0 (segments leave Postgres little to do).
+    # One CPU budget for the host: 7.5 of 10 vCPUs: agent 5.5, fbmcp-c 1.0, Postgres 1.0 (segments leave Postgres little to do).
     cpus: ${POSTGRES_CPUS:-1.0}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-fbmcpc}
@@ -185,6 +184,11 @@ services:
       Alerts__AlertLinkTemplate: ${HEADLESS_ALERT_LINK_TEMPLATE:-}
       Alerts__IncidentsBaseUrl: ${FBMCP_INCIDENTS_URL:+http://fbmcp-crud-monitoring:5130}
       Alerts__KeysDir: /keys
+      # Alerts, traces and the service map. Off: their addresses do not exist and nothing checks for alerts.
+      Monitoring__Enabled: ${FBMCPC_MONITORING:-true}
+      # Every user has only their own dashboards and reports, and the staff's calls need the operator role.
+      # The auth deployment has the same setting.
+      Access__SeparateUsers: ${SEPARATE_USERS:-false}
     volumes:
       - ./licenses:/licenses:ro
       - alerts_keys:/keys
@@ -227,6 +231,8 @@ services:
       CHANNEX_URL: ${CHANNEX_API_KEY:+${CHANNEX_BASE_URL:-https://staging.channex.io/api/v1/}}
       # Opt-in Monitoring incident management API. Empty: daph shows no Incident management.
       INCIDENTS_URL: ${FBMCP_INCIDENTS_URL:-}
+      # The users are strangers to each other: nothing is shared, and the staff's pages are hidden.
+      SEPARATE_USERS: ${SEPARATE_USERS:-false}
       <<: *brand
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${DAPH_PORT:-4200}:8080"
@@ -274,7 +280,7 @@ services:
   # with the user's token, for the audience fbmcp-crud; fbmcp-a checks it.
   fbmcp-crud-real-estate:
     <<: *hardened
-    networks: [data, app, edge]
+    networks: [data, app, edge, models]
     read_only: true
     tmpfs: ["/tmp:size=64m"]
     mem_limit: ${FBMCP_CRUD_MEMORY:-512m}
@@ -296,10 +302,20 @@ services:
       Auth__Audience: fbmcp-crud
       Cors__Origins__0: ${DAPH_URL:-http://localhost:${DAPH_PORT:-4200}}
       Cors__Origins__1: ${OEM_CORS_ORIGIN:-}
-      # Booking platforms, through Channex (CONFIGURATION.md, Booking platforms). Without a key nothing is connected.
+      # Booking platforms, through Channex. Without a key nothing is connected.
       Channex__BaseUrl: ${CHANNEX_BASE_URL:-https://staging.channex.io/api/v1/}
       Channex__ApiKey: ${CHANNEX_API_KEY:-}
       Channex__WebhookSecret: ${CHANNEX_WEBHOOK_SECRET:-}
+      # Guests' reviews. Off by default: Channex may charge for its reviews app, which this switches on for each house.
+      Channex__Reviews: ${CHANNEX_REVIEWS:-false}
+      # The models that sort reviews and suggest replies: OpenAI-compatible servers. Empty: reviews show, unsorted.
+      ReviewAi__SortUrl: ${REVIEW_SORT_URL:-}
+      ReviewAi__SortModel: ${REVIEW_SORT_MODEL:-}
+      ReviewAi__ReplyUrl: ${REVIEW_REPLY_URL:-}
+      ReviewAi__ReplyModel: ${REVIEW_REPLY_MODEL:-}
+      ReviewAi__Workers: ${REVIEW_WORKERS:-1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     cpus: ${FBMCP_CRUD_CPUS:-0.5}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${FBMCP_CRUD_PORT:-5130}:5130"
@@ -311,6 +327,48 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # The two models that read guests' reviews, only with --profile reviews: one sorts, one suggests replies and
+  # translates. Each image holds its model. No way out to the internet, no published port.
+  reviews-sort:
+    <<: *hardened
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-reviews-sort:${REVIEW_MODELS_VERSION:-1.0.0}
+    build:
+      context: ./fbmcp-reviews
+      target: sort
+    profiles: ["reviews"]
+    networks: [models]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    environment:
+      LLAMA_ARG_THREADS: ${REVIEW_MODEL_THREADS:-4}
+    cpus: ${REVIEW_MODEL_CPUS:-4}
+    mem_limit: ${REVIEW_SORT_MEMORY:-5g}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  reviews-reply:
+    <<: *hardened
+    image: ${FBMCP_REGISTRY:-ghcr.io/fbmcp}/fbmcp-reviews-reply:${REVIEW_MODELS_VERSION:-1.0.0}
+    build:
+      context: ./fbmcp-reviews
+      target: reply
+    profiles: ["reviews"]
+    networks: [models]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    environment:
+      LLAMA_ARG_THREADS: ${REVIEW_MODEL_THREADS:-4}
+    cpus: ${REVIEW_MODEL_CPUS:-4}
+    mem_limit: ${REVIEW_REPLY_MEMORY:-8g}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
 
   # Creates the monitoring incidents API's database on the shared PostgreSQL, then exits.
   fbmcp-crud-monitoring-db:
@@ -380,7 +438,7 @@ services:
       retries: 20
 
   # The MCP server beside fbmcp-c. It keeps no data: every answer is read from fbmcp-c's operator API, as the
-  # signed-in user (Keycloak token exchange). See ../fbmcp-ai/mcp/fbmcp-query/README.md.
+  # signed-in user (Keycloak token exchange).
   fbmcp-query:
     <<: *hardened
     networks: [app, edge]
@@ -420,7 +478,6 @@ services:
 
   # The MCP server that configures the portal: workflows and rules, agents and credentials, licenses, and AI mode
   # (fbmcp-assist). It acts as the signed-in user; fbmcp-c and fbmcp-assist check the roles.
-  # See ../fbmcp-ai/mcp/fbmcp-admin/README.md.
   fbmcp-admin:
     <<: *hardened
     networks: [app, edge]
@@ -458,7 +515,7 @@ services:
       retries: 10
 
   # The real-estate domain's MCP server: a user's own houses, read from fbmcp-crud as the signed-in user (token
-  # exchange for fbmcp-crud). Read-only. See ../fbmcp-ai/domains/real-estate/mcp/fbmcp-houses-mcp/README.md.
+  # exchange for fbmcp-crud). Read-only.
   fbmcp-houses-mcp:
     <<: *hardened
     networks: [app, edge]
@@ -498,7 +555,6 @@ services:
 
   # daph's AI mode backend: a chat that reads data through fbmcp-query and proposes dashboard tiles, checked by
   # fbmcp-c. The model is any OpenAI-compatible server (llama.cpp's llama-server, Ollama, vLLM) or the Claude API.
-  # See ../fbmcp-ai/assist/fbmcp-assist/README.md.
   fbmcp-assist:
     <<: *hardened
     networks: [app, edge]
@@ -613,12 +669,12 @@ services:
       # The agent sizes its thread pools and paces itself to its quota, so the kernel rarely has to throttle it.
       FBMCP_CPU_CORES: ${FBMCP_CPUS:-5.5}
       FBMCP_SEGMENT_WINDOW: ${FBMCP_SEGMENT_WINDOW:-16}
-      # What workflows may read besides archives (CONFIGURATION.md, Sources). Empty: no API and no database server.
+      # What workflows may read besides archives. Empty: no API and no database server.
       FBMCP_API_HOSTS: ${FBMCP_API_HOSTS:-}
       FBMCP_HTTP_API_HOSTS: ${FBMCP_HTTP_API_HOSTS:-}
       FBMCP_DB_HOSTS: ${FBMCP_DB_HOSTS:-}
       FBMCP_ALLOWED_ENV: ${FBMCP_ALLOWED_ENV:-}
-      # The plugs workflows may use, by name (CONFIGURATION.md, Plugs). Empty: none.
+      # The plugs workflows may use, by name: programs that read public websites. Empty: none.
       FBMCP_PLUGS: ${FBMCP_PLUGS:-}
     # The sources' passwords and tokens, NAME=value. Only the agent gets them; FBMCP_ALLOWED_ENV names the ones
     # workflows may use.
@@ -667,6 +723,7 @@ services:
       - "443:443/udp"
     volumes:
       - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./proxy/sites:/etc/caddy/sites:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
@@ -689,6 +746,9 @@ networks:
         - subnet: ${EDGE_SUBNET:-172.30.80.0/24}
   app: {}
   data:
+    internal: true
+  # The review models and the service that asks them.
+  models:
     internal: true
 
 volumes:

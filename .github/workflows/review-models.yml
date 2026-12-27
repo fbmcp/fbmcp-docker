@@ -1,0 +1,62 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+
+# Builds, checks and pushes the two review model images (fbmcp-reviews/Dockerfile) for linux/amd64 and linux/arm64.
+# They have a version of their own, "reviewModels" in components.json, because they are several gigabytes and change
+# only with a model or its server. Pushing a tag review-models-vX.Y.Z is the only thing that starts it. release.yml
+# refuses a release whose model images are not there, so this runs first.
+name: review-models
+
+on:
+  push:
+    tags:
+      - "review-models-v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: review-models-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        model: [sort, reply]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the tag matches the version, and that it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(jq -r .reviewModels components.json)"
+          if [ "$version" != "${GITHUB_REF_NAME#review-models-v}" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match reviewModels '$version' in components.json"
+            exit 1
+          fi
+          image="$(jq -r .registry components.json)/fbmcp-reviews-${{ matrix.model }}:$version"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+            echo "::error::$image exists already. A published version never changes: raise reviewModels"
+            exit 1
+          fi
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      # The model is stored several times over: in the build cache, and in the image that is checked.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/dotnet /opt/hostedtoolcache/CodeQL || true
+          df -h /
+      - name: Build and check
+        run: |
+          docker buildx create --use --name models
+          docker buildx build --target ${{ matrix.model }} --load -t "$IMAGE" fbmcp-reviews
+          scripts/check-review-model.sh "$IMAGE"
+          docker image rm "$IMAGE"
+      # A model file does not get smaller, so it is not compressed.
+      - name: Push for both processors
+        run: |
+          docker buildx build --target ${{ matrix.model }} --platform linux/amd64,linux/arm64 \
+            --output "type=image,name=$IMAGE,push=true,compression=uncompressed" fbmcp-reviews

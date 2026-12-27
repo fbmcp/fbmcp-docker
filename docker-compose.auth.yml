@@ -9,8 +9,6 @@
 #
 # The ports are published on AUTH_BIND_ADDRESS (default: every address) so an app host can reach them. Firewall them
 # to the hosts that run the application stacks; only the app stack's proxy needs them.
-#
-# Every setting: CONFIGURATION.md (auth deployment).
 
 x-hardened: &hardened
   cap_drop: [ALL]
@@ -184,6 +182,8 @@ services:
       # DAPH_URL and every other stack's portal in PORTAL_URLS (comma-separated).
       Cors__Origins__0: ${DAPH_URL:-http://localhost:4200}
       Cors__Origins__1: ${PORTAL_URLS:-}
+      # Only operators and admins find other users by name. The app deployment has the same setting.
+      Access__SeparateUsers: ${SEPARATE_USERS:-false}
     cpus: ${FBMCP_AUTH_CPUS:-0.25}
     ports:
       - "${AUTH_BIND_ADDRESS:-0.0.0.0}:${FBMCP_AUTH_PORT:-5120}:5120"

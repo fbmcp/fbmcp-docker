@@ -60,6 +60,8 @@ Environment variables read by `docker-compose.yml`, `docker-compose.auth.yml`, a
 | `FBMCP_HOUSES_PORT` / `FBMCP_HOUSES_URL` | `5140` / `https://...` (required) | `fbmcp-houses-mcp` host port and public HTTPS URL. |
 | `FBMCP_CRUD_PORT` / `FBMCP_CRUD_URL` | `5130` / `""` (optional HTTPS) | `fbmcp-crud-real-estate` port and public URL. Non-empty enables My houses in `daph` and `fbmcp-houses-mcp` in `fbmcp-assist`. |
 | `FBMCP_INCIDENTS_PORT` / `FBMCP_INCIDENTS_URL` | `5131` / `""` (optional HTTPS) | `fbmcp-crud-monitoring` port and public URL. Non-empty enables Incident management in `daph` and auto-incidents in `fbmcp-c`. |
+| `SEPARATE_USERS` | `false` | `true`: the users are strangers to each other ([separate-users.md](./separate-users.md)). Read by both stacks. |
+| `FBMCPC_MONITORING` | `true` | `false`: no alerts, traces or service map in `fbmcp-c`. |
 
 ## 4. Feature, AI, Agent, and Integration Variables (`docker-compose.yml`)
 
@@ -83,6 +85,14 @@ Environment variables read by `docker-compose.yml`, `docker-compose.auth.yml`, a
 | `FBMCP_ALLOWED_ENV` | `""` | Comma-separated environment variable names from `./sources.env` exposed to `fbmcp-w` workflows. |
 | `FBMCP_PLUGS` | `""` | Comma-separated plug names from `fbmcp-w/plugs.json` (`dubai-dld`, `abudhabi-adrec`, `agency-listings`). |
 | `CHANNEX_BASE_URL`, `CHANNEX_API_KEY`, `CHANNEX_WEBHOOK_SECRET` | `https://staging.channex.io/api/v1/`, `""`, `""` | Channex booking platform integration for `fbmcp-crud-real-estate` and `daph` `frame-src`. |
+| `CHANNEX_REVIEWS` | `false` | `true`: `fbmcp-crud-real-estate` reads guests' reviews and switches on Channex's reviews app for every connected house. |
+| `REVIEW_SORT_URL`, `REVIEW_SORT_MODEL` | `""`, `""` | OpenAI-compatible server (without `/v1`) and model that sort reviews. Empty URL: reviews are shown unsorted. |
+| `REVIEW_REPLY_URL`, `REVIEW_REPLY_MODEL` | `""`, `""` | Server and model that suggest replies and translate. Needs `REVIEW_SORT_URL`. Empty URL: no suggestions. |
+| `REVIEW_WORKERS` | `1` | Reviews worked on at the same time (1 to 32). |
+| `REVIEW_MODELS_VERSION` | `1.0.0` | Version of the images `fbmcp-reviews-sort` and `fbmcp-reviews-reply` ([review-models.md](./review-models.md)). |
+| `COMPOSE_PROFILES` | `""` | Profiles, separated by commas, for `docker compose` commands without `--profile`, for example `proxy,reviews`. |
+| `REVIEW_SORT_MEMORY`, `REVIEW_REPLY_MEMORY` | `5g`, `8g` | Memory limits of the two model servers. |
+| `REVIEW_MODEL_CPUS`, `REVIEW_MODEL_THREADS` | `4`, `4` | CPU limit and threads of each model server. |
 | `OEM_CORS_ORIGIN` | `""` | Additional CORS origin on `fbmcp-c`, `fbmcp-crud-real-estate`, `fbmcp-crud-monitoring`, `fbmcp-assist` (and primary origin in headless mode). |
 | `HEADLESS_PORTAL_URL`, `HEADLESS_ALERT_LINK_TEMPLATE` | `""` | Portal base URL and alert deep-link template used by `docker-compose.headless.yml` and `fbmcp-c` alerts. |
 | `BRAND_PRESET`, `BRAND_NAME`, `BRAND_LOGO`, `BRAND_LOGO_DARK`, `BRAND_FAVICON`, `BRAND_ACCENT`, `BRAND_ACCENT_DARK`, `BRAND_FONT_FAMILY`, `BRAND_FONT_CSS`, `BRAND_FONT_FILE` | `""` | Shared branding variables for `daph` and `keycloak`. |

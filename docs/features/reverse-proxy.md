@@ -6,7 +6,7 @@ The optional `proxy` service runs `caddy:2.10` when `docker compose --profile pr
 
 - **Fixed IP**: Attached to `edge` with static IPv4 `${PROXY_ADDRESS:-172.30.80.10}` on `${EDGE_SUBNET:-172.30.80.0/24}`. `fbmcp-c` trusts only this IP via `ForwardedHeaders__KnownProxies__0`.
 - **Capabilities & filesystem**: Inherits `x-hardened` (`cap_drop: [ALL]`, `no-new-privileges:true`), adds only `NET_BIND_SERVICE`, and runs with `read_only: true` and `mem_limit: 256m`.
-- **Volumes**: Mounts `./proxy/Caddyfile:/etc/caddy/Caddyfile:ro`, `caddy_data:/data` (certificates), and `caddy_config:/config`.
+- **Volumes**: Mounts `./proxy/Caddyfile:/etc/caddy/Caddyfile:ro`, `./proxy/sites:/etc/caddy/sites:ro` (the `fbmcp-admin` and incidents sites, imported by the Caddyfile), `caddy_data:/data` (certificates), and `caddy_config:/config`.
 
 ## Security Header Snippets
 

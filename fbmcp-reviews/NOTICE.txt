@@ -1,0 +1,19 @@
+These images contain work of others:
+
+Qwen3.5-4B (image fbmcp-reviews-sort)
+  Copyright 2026 Alibaba Cloud. Apache License 2.0.
+  Original: https://huggingface.co/Qwen/Qwen3.5-4B
+  Changed: converted to GGUF and quantized to Q4_K_M by ggml-org,
+  https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF
+
+Gemma 4 E4B it (image fbmcp-reviews-reply)
+  Google. Apache License 2.0.
+  Original: https://huggingface.co/google/gemma-4-E4B-it
+  Changed: converted to GGUF and quantized to Q4_K_M by lmstudio-community,
+  https://huggingface.co/lmstudio-community/gemma-4-E4B-it-GGUF
+
+llama.cpp (both images)
+  The ggml authors. MIT License.
+  https://github.com/ggml-org/llama.cpp
+
+The Apache License 2.0 is in LICENSE-APACHE-2.0.txt beside this file.

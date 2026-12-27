@@ -6,6 +6,9 @@ Complete map of documentation in `fbmcp-docker`.
 
 - [README.md](./README.md) — Starter overview, prerequisites, and quick startup commands for the auth, application, proxy, and headless stacks.
 - [AGENTS.md](./AGENTS.md) — Mandatory rules for agents modifying code or documentation in this repository, plus repo layout and common commands.
+- [INSTALL.md](./INSTALL.md) — How a customer installs and upgrades a release; it is the `README.md` of the compose bundle.
+- [brand/README.md](./brand/README.md) — Which brand files go in `brand/`.
+- [licenses/README.md](./licenses/README.md) — Which license files go in `licenses/` and who reads them.
 - [index.md](./index.md) — Master index of all documentation files in this repository.
 
 ## Architecture Guides
@@ -18,6 +21,9 @@ Complete map of documentation in `fbmcp-docker`.
 - [docs/features/app-stack.md](./docs/features/app-stack.md) — Application stack services, dependencies, resource budgets, ports, healthchecks, and volume mounts in `docker-compose.yml`.
 - [docs/features/auth-stack.md](./docs/features/auth-stack.md) — Standalone authentication deployment (`keycloak-postgres`, `keycloak`, `keycloak-sync`, `fbmcp-a`) in `docker-compose.auth.yml`.
 - [docs/features/headless-mode.md](./docs/features/headless-mode.md) — Headless monitoring override in `docker-compose.headless.yml` and the optional `fbmcp-headless` Keycloak client.
+- [docs/features/real-estate-cloud.md](./docs/features/real-estate-cloud.md) — The real-estate service list (`docker-compose.real-estate.yml`) and its own sign-in (`docker-compose.auth.real-estate.yml`).
+- [docs/features/review-models.md](./docs/features/review-models.md) — The two model servers for guests' reviews (profile `reviews`): switching on, servers without internet, images, and versions.
+- [docs/features/separate-users.md](./docs/features/separate-users.md) — `SEPARATE_USERS` and `FBMCPC_MONITORING`: installations whose users are strangers to each other, and installations without monitoring.
 - [docs/features/reverse-proxy.md](./docs/features/reverse-proxy.md) — Caddy 2.10 reverse proxy (`proxy/Caddyfile`), site routing, security headers, body size limits, and blocked paths.
 - [docs/features/preflight-checks.md](./docs/features/preflight-checks.md) — Startup secret and URL validation in `preflight/check.sh` and `preflight/auth-check.sh`.
 - [docs/features/database-provisioning.md](./docs/features/database-provisioning.md) — Non-superuser PostgreSQL role and per-service database provisioning via `postgres/app-role.sql` and `postgres/create-db.sql`.

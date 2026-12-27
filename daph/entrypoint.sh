@@ -11,7 +11,9 @@ AUTH_URL="${AUTH_URL:-}"
 CRUD_URL="${CRUD_URL:-}"
 # Empty: no opt-in Incident management in Monitoring workspaces.
 INCIDENTS_URL="${INCIDENTS_URL:-}"
-# The portal's branding, from the BRAND_* settings (see README.md, Branding). All empty: daph's own look.
+# true: the users are strangers to each other. Anything else: they work together.
+[ "${SEPARATE_USERS:-}" = true ] || SEPARATE_USERS=false
+# The portal's branding, from the BRAND_* settings. All empty: daph's own look.
 # Files (logo, favicon, font) are in ./brand, served as brand/<file>.
 json() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 BRAND_KEYS=""
@@ -43,6 +45,7 @@ cat > /tmp/daph-config.json <<EOF
   "authApiUrl": "${AUTH_URL}",
   "crudUrl": "${CRUD_URL}",
   "incidentsUrl": "${INCIDENTS_URL}",
+  "separateUsers": ${SEPARATE_USERS},
   "auth": {
     "authority": "${KEYCLOAK_AUTHORITY}",
     "clientId": "${KEYCLOAK_CLIENT_ID}"

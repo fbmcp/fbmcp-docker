@@ -25,7 +25,7 @@ At build time (`daph/Dockerfile`), `daph/csp-hashes.mjs` scans `dist/daph/browse
 
 At container start (`daph/entrypoint.sh`), because the container filesystem is `read_only: true`, the entrypoint writes two files to `/tmp` (a 16 MB `tmpfs` mount) before starting nginx:
 
-- **`/tmp/daph-config.json`** (served at `GET /config.json` with `Cache-Control: no-store`): Contains `apiUrl`, `assistUrl`, `authApiUrl`, `crudUrl`, `incidentsUrl`, `auth: { authority, clientId }`, and optional `brand`.
+- **`/tmp/daph-config.json`** (served at `GET /config.json` with `Cache-Control: no-store`): Contains `separateUsers`, `apiUrl`, `assistUrl`, `authApiUrl`, `crudUrl`, `incidentsUrl`, `auth: { authority, clientId }`, and optional `brand`.
 - **`/tmp/daph-security-headers.conf`** (included globally and inside `/config.json` and `/daph.lic` locations in `daph/nginx.conf`): Sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, and a dynamic `Content-Security-Policy`:
   - `default-src 'self'`
   - `script-src 'self'` + hashes from `/etc/nginx/csp-script-hashes`
