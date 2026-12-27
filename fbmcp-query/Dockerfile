@@ -3,7 +3,7 @@
 #
 # Multi-arch Linux build for fbmcp-query, the MCP server beside fbmcp-c (fbmcp-ai/mcp/fbmcp-query).
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 WORKDIR /src
 
 COPY global.json Directory.Build.props fbmcp-query.slnx ./
