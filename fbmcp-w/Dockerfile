@@ -39,7 +39,7 @@ RUN case "$TARGETARCH" in \
 COPY --from=plugs . /src/fbmcp-plugs
 RUN /src/fbmcp-plugs/scripts/publish.sh /out-plugs
 
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0-noble@sha256:29940fa004965aebb98cf9629ecc139be9115c9469601111ed0a7830cb61b3d0 AS runtime
+FROM mcr.microsoft.com/dotnet/runtime-deps:10.0-noble@sha256:14ef568e29509363c849d0817d7cce71220d0c8b14d30911546320c956c09329 AS runtime
 # libpq5, libsqlite3-0, libmariadb3, libodbc2 and tdsodbc are fbmq's database clients; libpq5 is postgresql.org's,
 # because fbmq needs libpq 17 and Ubuntu 24.04 has 16.
 COPY --from=build /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc /usr/share/postgresql-common/pgdg/
