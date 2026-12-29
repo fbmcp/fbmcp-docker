@@ -14,7 +14,7 @@ FROM --platform=$BUILDPLATFORM scratch AS reply-file
 ADD --chmod=444 --checksum=sha256:d264fb541e1fd4cb67ff710664cef60a50aaa8ab6f7acdf2bf5c76911dbd5b76 \
     https://huggingface.co/lmstudio-community/gemma-4-E4B-it-GGUF/resolve/38c9137c10f36b466816b14912d5a9f5e5bd3ccd/gemma-4-E4B-it-Q4_K_M.gguf /model.gguf
 
-FROM ghcr.io/ggml-org/llama.cpp:server-v1.1.1@sha256:274fd90110965ee3c3bf519894745d139eb537c2ea045225c86a9fec8601a21c AS server
+FROM ghcr.io/ggml-org/llama.cpp:server-v1.2.0@sha256:e3f7294ef852457f7eaebcd34bf021e26a5d3433d5f8f01183787debd3e109ca AS server
 COPY NOTICE.txt LICENSE-APACHE-2.0.txt /licenses/
 # nobody: the server needs no rights of its own.
 USER 65534:65534
